@@ -54,7 +54,10 @@ func buildBucketProjection(model models.Model, plan models.AggregatePlan, p prov
 	args := []any{}
 	to, _ := time.Parse(time.RFC3339Nano, plan.Bucket.To)
 	for i, start := range starts {
-		end := start.Add(time.Hour)
+		end, ok := models.AggregateBucketNext(start, plan.Bucket.Interval)
+		if !ok {
+			return "", nil, cd.NewError(cd.IllegalParam, "unsupported aggregate bucket interval")
+		}
 		if end.After(to) {
 			end = to
 		}

@@ -60,6 +60,16 @@ func TestAggregateBucketBothProvidersAndBuilders(t *testing.T) {
 						t.Fatal("接受非法分桶字段", field)
 					}
 				}
+				// Verify daily bucket projection produces calendar-day boundaries.
+				dayPlan := models.AggregatePlan{APIVersion: models.AggregatePlanAPIVersion, MaxGroups: 3, Bucket: &models.AggregateBucket{Field: "stamp", Interval: "day", Timezone: "UTC", From: "2026-10-14T00:00:00Z", To: "2026-10-16T00:00:00Z", MaxBuckets: 3, MaxPoints: 3}, Metrics: []models.AggregateMetric{{Key: "all", Operation: "count"}}}
+				dayRes, dayErr := legacy.(database.AggregateBuilder).BuildAggregate(model, filter, dayPlan)
+				if dayErr != nil {
+					t.Fatal(dayErr)
+				}
+				wantDayArgs := []any{encode("2026-10-15T00:00:00Z"), encode("2026-10-16T00:00:00Z"), false, int64(0), encode(dayPlan.Bucket.From), encode(dayPlan.Bucket.To), 4}
+				if !reflect.DeepEqual(dayRes.Args(), wantDayArgs) {
+					t.Fatalf("day args=%v want %v", dayRes.Args(), wantDayArgs)
+				}
 			})
 		}
 	}

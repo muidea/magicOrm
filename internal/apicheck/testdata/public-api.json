@@ -63,6 +63,8 @@
   "models const TypeStructTimeName [15]": "TypeStructTimeName = \"time.Time\"",
   "models const TypeStructValue [15]": "TypeStructValue TypeDeclare = iota + 100",
   "models const UUID [2]": "UUID = \"uuid\"",
+  "models func AggregateBucketAlign": "func(t time.Time, interval string) (time.Time, bool)\nimport time \"time\"",
+  "models func AggregateBucketNext": "func(start time.Time, interval string) (time.Time, bool)\nimport time \"time\"",
   "models func AggregateBucketStarts": "func(bucket *AggregateBucket, metrics int) ([]time.Time, *cd.Error)\nimport cd \"github.com/muidea/magicCommon/def\"\nimport time \"time\"",
   "models func CompareField": "func(l, r Field) bool",
   "models func CompareModel": "func(l, r Model) bool",
