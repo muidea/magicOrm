@@ -118,6 +118,7 @@ type ConnExecutor struct {
 	dbTx            *sql.Tx
 	rowsHandle      *sql.Rows
 	rowsError       *cd.Error
+	txLockNames     []string
 }
 
 func (s *ConnExecutor) Release() {
@@ -125,7 +126,7 @@ func (s *ConnExecutor) Release() {
 		return
 	}
 	s.released = true
-	defer func() { s.dbTx = nil; s.dbTxCount = 0; s.dbRollbackOnly = false }()
+	defer func() { s.dbTx = nil; s.dbTxCount = 0; s.dbRollbackOnly = false; s.txLockNames = nil }()
 
 	if s.rowsHandle != nil {
 		if err := s.rowsHandle.Close(); err != nil {
@@ -133,6 +134,7 @@ func (s *ConnExecutor) Release() {
 		}
 	}
 	if s.dbTx != nil {
+		releaseMySQLTransactionLocks(s.executeContetxt, s.dbTx, s.txLockNames)
 		if err := s.dbTx.Rollback(); err != nil && err != sql.ErrTxDone {
 			slog.Warn("Failed to rollback transaction", "error", err.Error())
 		}
@@ -187,9 +189,10 @@ func (s *ConnExecutor) CommitTransaction() (err *cd.Error) {
 		}
 		return nil
 	}
-	tx, rollback := s.dbTx, s.dbRollbackOnly
-	s.dbTx, s.dbRollbackOnly = nil, false
+	tx, rollback, lockNames := s.dbTx, s.dbRollbackOnly, s.txLockNames
+	s.dbTx, s.dbRollbackOnly, s.txLockNames = nil, false, nil
 	s.Finish()
+	releaseMySQLTransactionLocks(s.executeContetxt, tx, lockNames)
 	if rollback {
 		if rollbackErr := tx.Rollback(); rollbackErr != nil && rollbackErr != sql.ErrTxDone {
 			return databaseError(rollbackErr)
@@ -218,9 +221,10 @@ func (s *ConnExecutor) RollbackTransaction() (err *cd.Error) {
 		s.dbRollbackOnly = true
 		return nil
 	}
-	tx := s.dbTx
-	s.dbTx, s.dbRollbackOnly = nil, false
+	tx, lockNames := s.dbTx, s.txLockNames
+	s.dbTx, s.dbRollbackOnly, s.txLockNames = nil, false, nil
 	s.Finish()
+	releaseMySQLTransactionLocks(s.executeContetxt, tx, lockNames)
 	if rollbackErr := tx.Rollback(); rollbackErr != nil && rollbackErr != sql.ErrTxDone {
 		return databaseError(rollbackErr)
 	}
@@ -506,6 +510,7 @@ type HostExecutor struct {
 	rowsHandle      *sql.Rows
 	rowsError       *cd.Error
 	ownDBHandle     bool
+	txLockNames     []string
 }
 
 func (s *HostExecutor) Release() {
@@ -513,7 +518,7 @@ func (s *HostExecutor) Release() {
 		return
 	}
 	s.released = true
-	defer func() { s.dbTx = nil; s.dbTxCount = 0; s.dbRollbackOnly = false }()
+	defer func() { s.dbTx = nil; s.dbTxCount = 0; s.dbRollbackOnly = false; s.txLockNames = nil }()
 
 	if s.rowsHandle != nil {
 		if err := s.rowsHandle.Close(); err != nil {
@@ -521,6 +526,7 @@ func (s *HostExecutor) Release() {
 		}
 	}
 	if s.dbTx != nil {
+		releaseMySQLTransactionLocks(s.executeContetxt, s.dbTx, s.txLockNames)
 		if err := s.dbTx.Rollback(); err != nil && err != sql.ErrTxDone {
 			slog.Warn("Failed to rollback transaction", "error", err.Error())
 		}
@@ -575,9 +581,10 @@ func (s *HostExecutor) CommitTransaction() (err *cd.Error) {
 		}
 		return nil
 	}
-	tx, rollback := s.dbTx, s.dbRollbackOnly
-	s.dbTx, s.dbRollbackOnly = nil, false
+	tx, rollback, lockNames := s.dbTx, s.dbRollbackOnly, s.txLockNames
+	s.dbTx, s.dbRollbackOnly, s.txLockNames = nil, false, nil
 	s.Finish()
+	releaseMySQLTransactionLocks(s.executeContetxt, tx, lockNames)
 	if rollback {
 		if rollbackErr := tx.Rollback(); rollbackErr != nil && rollbackErr != sql.ErrTxDone {
 			return databaseError(rollbackErr)
@@ -606,9 +613,10 @@ func (s *HostExecutor) RollbackTransaction() (err *cd.Error) {
 		s.dbRollbackOnly = true
 		return nil
 	}
-	tx := s.dbTx
-	s.dbTx, s.dbRollbackOnly = nil, false
+	tx, lockNames := s.dbTx, s.txLockNames
+	s.dbTx, s.dbRollbackOnly, s.txLockNames = nil, false, nil
 	s.Finish()
+	releaseMySQLTransactionLocks(s.executeContetxt, tx, lockNames)
 	if rollbackErr := tx.Rollback(); rollbackErr != nil && rollbackErr != sql.ErrTxDone {
 		return databaseError(rollbackErr)
 	}

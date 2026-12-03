@@ -169,6 +169,7 @@
   "models type ValueDeclare": "ValueDeclare string",
   "models type ValueValidator": "ValueValidator interface {\n\tRegister(k Key, fn ValidatorFunc)\n\tValidateValue(val any, directives []Directive) error\n}",
   "models type ViewDeclare": "ViewDeclare string",
+  "orm func AcquireTransactionLock": "func(handler Orm, key string) *cd.Error\nimport cd \"github.com/muidea/magicCommon/def\"",
   "orm func AddDatabase": "func(dbServer, dbName, schemaName, username, password string, maxConnNum int, owner string) (err *cd.Error)\nimport cd \"github.com/muidea/magicCommon/def\"",
   "orm func Aggregate": "func(handler Orm, filter models.Filter, plan models.AggregatePlan) (*models.AggregateResult, *cd.Error)\nimport cd \"github.com/muidea/magicCommon/def\"\nimport models \"github.com/muidea/magicOrm/models\"",
   "orm func BeginSerializableTransaction": "func(handler Orm) *cd.Error\nimport cd \"github.com/muidea/magicCommon/def\"",
