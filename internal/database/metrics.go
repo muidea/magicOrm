@@ -95,6 +95,7 @@ func UpdateDatabaseConnectionStats(databaseName string, dbHandle *sql.DB) {
 	}
 
 	connectionStatsMu.Lock()
+	defer connectionStatsMu.Unlock()
 	pools := databasePoolStats[databaseName]
 	if pools == nil {
 		pools = make(map[*sql.DB]connectionStatsSnapshot)
@@ -103,12 +104,11 @@ func UpdateDatabaseConnectionStats(databaseName string, dbHandle *sql.DB) {
 	pools[dbHandle] = current
 	agg := aggregateConnectionStatsLocked(databaseName)
 	if prev, ok := lastAggregatedStats[databaseName]; ok && prev == agg {
-		connectionStatsMu.Unlock()
 		return
 	}
 	lastAggregatedStats[databaseName] = agg
-	connectionStatsMu.Unlock()
 
+	// Publish inside connectionStatsMu so concurrent updates never reorder snapshots.
 	collector.UpdateConnectionStats(databaseName, "active", agg.active)
 	collector.UpdateConnectionStats(databaseName, "idle", agg.idle)
 	collector.UpdateConnectionStats(databaseName, "open", agg.open)
@@ -121,7 +121,10 @@ func RemoveDatabaseConnectionStats(databaseName string, dbHandle *sql.DB) {
 		return
 	}
 
+	collector := metricsdb.GetDatabaseMetricsCollector()
+
 	connectionStatsMu.Lock()
+	defer connectionStatsMu.Unlock()
 	pools := databasePoolStats[databaseName]
 	if pools != nil {
 		delete(pools, dbHandle)
@@ -132,13 +135,10 @@ func RemoveDatabaseConnectionStats(databaseName string, dbHandle *sql.DB) {
 	agg := aggregateConnectionStatsLocked(databaseName)
 	prev, ok := lastAggregatedStats[databaseName]
 	if ok && prev == agg {
-		connectionStatsMu.Unlock()
 		return
 	}
 	lastAggregatedStats[databaseName] = agg
-	connectionStatsMu.Unlock()
 
-	collector := metricsdb.GetDatabaseMetricsCollector()
 	if collector == nil {
 		return
 	}

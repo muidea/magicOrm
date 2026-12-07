@@ -170,3 +170,50 @@ func TestUpdateAndRemoveDatabaseConnectionStatsAggregatesMultiplePools(t *testin
 	stats = collector.GetConnectionStats()
 	assert.Equal(t, int64(0), stats[metrics.BuildKey(DatabasePostgreSQL, "max")])
 }
+
+func TestConcurrentUpdateAndRemoveDatabaseConnectionStatsOrder(t *testing.T) {
+	metricsdb.RegisterDatabaseMetrics()
+	collector := metricsdb.GetDatabaseMetricsCollector()
+
+	connectionStatsMu.Lock()
+	databasePoolStats = make(map[string]map[*sql.DB]connectionStatsSnapshot)
+	lastAggregatedStats = make(map[string]connectionStatsSnapshot)
+	connectionStatsMu.Unlock()
+
+	persistentDB := sql.OpenDB(noopConnector{})
+	defer persistentDB.Close()
+	persistentDB.SetMaxOpenConns(7)
+
+	const workers = 16
+	ephemeral := make([]*sql.DB, workers)
+	for i := 0; i < workers; i++ {
+		db := sql.OpenDB(noopConnector{})
+		db.SetMaxOpenConns(5)
+		ephemeral[i] = db
+		defer db.Close()
+	}
+
+	var wg sync.WaitGroup
+	wg.Add(workers + 1)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 50; i++ {
+			UpdateDatabaseConnectionStats(DatabasePostgreSQL, persistentDB)
+		}
+	}()
+	for i := 0; i < workers; i++ {
+		go func(idx int) {
+			defer wg.Done()
+			for r := 0; r < 20; r++ {
+				UpdateDatabaseConnectionStats(DatabasePostgreSQL, ephemeral[idx])
+				RemoveDatabaseConnectionStats(DatabasePostgreSQL, ephemeral[idx])
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	// Final publish with all ephemeral pools removed must equal persistentDB alone.
+	UpdateDatabaseConnectionStats(DatabasePostgreSQL, persistentDB)
+	stats := collector.GetConnectionStats()
+	assert.Equal(t, int64(7), stats[metrics.BuildKey(DatabasePostgreSQL, "max")])
+}
