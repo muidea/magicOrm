@@ -39,8 +39,7 @@ var (
 
 func poolStatsChanged(prev, curr database.PoolStats) bool {
 	return prev.MaxOpenConnections != curr.MaxOpenConnections ||
-		prev.WaitCount != curr.WaitCount ||
-		prev.WaitDuration != curr.WaitDuration
+		prev.WaitCount != curr.WaitCount
 }
 
 func logPoolStats(owner, event string, pool database.Pool, force bool) {
@@ -51,7 +50,7 @@ func logPoolStats(owner, event string, pool database.Pool, force bool) {
 	stats := pool.GetStats()
 	prevVal, ok := name2LastPoolStats.Load(owner)
 	prevStats, _ := prevVal.(database.PoolStats)
-	shouldLog := force || !ok || poolStatsChanged(prevStats, stats) || stats.WaitCount > 0
+	shouldLog := force || !ok || poolStatsChanged(prevStats, stats)
 
 	name2LastPoolStats.Store(owner, stats)
 	if !shouldLog {

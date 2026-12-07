@@ -1047,7 +1047,7 @@ func (s *Pool) connect(dsn string, maxConnNum int) (err *cd.Error) {
 // Uninitialized uninitialized executor pool
 func (s *Pool) Uninitialized() {
 	if s.dbHandle != nil {
-		database.UpdateDatabaseConnectionStats(database.DatabaseMySQL, s.dbHandle)
+		database.RemoveDatabaseConnectionStats(database.DatabaseMySQL, s.dbHandle)
 		_ = s.dbHandle.Close()
 		s.dbHandle = nil
 	}

@@ -1,7 +1,9 @@
 package database
 
 import (
+	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"os"
 	"os/exec"
@@ -125,4 +127,46 @@ func TestCachedDatabaseOperation(t *testing.T) {
 	cached, ok := normalizedOperationCache.Load("query\x00SELECT * FROM users")
 	assert.True(t, ok)
 	assert.Equal(t, "select", cached)
+}
+
+type noopConnector struct{}
+
+func (noopConnector) Connect(context.Context) (driver.Conn, error) {
+	return nil, errors.New("unused")
+}
+
+func (noopConnector) Driver() driver.Driver { return nil }
+
+func TestUpdateAndRemoveDatabaseConnectionStatsAggregatesMultiplePools(t *testing.T) {
+	metricsdb.RegisterDatabaseMetrics()
+	collector := metricsdb.GetDatabaseMetricsCollector()
+
+	connectionStatsMu.Lock()
+	databasePoolStats = make(map[string]map[*sql.DB]connectionStatsSnapshot)
+	lastAggregatedStats = make(map[string]connectionStatsSnapshot)
+	connectionStatsMu.Unlock()
+
+	db1 := sql.OpenDB(noopConnector{})
+	defer db1.Close()
+	db1.SetMaxOpenConns(10)
+
+	db2 := sql.OpenDB(noopConnector{})
+	defer db2.Close()
+	db2.SetMaxOpenConns(15)
+
+	UpdateDatabaseConnectionStats(DatabasePostgreSQL, db1)
+	stats := collector.GetConnectionStats()
+	assert.Equal(t, int64(10), stats[metrics.BuildKey(DatabasePostgreSQL, "max")])
+
+	UpdateDatabaseConnectionStats(DatabasePostgreSQL, db2)
+	stats = collector.GetConnectionStats()
+	assert.Equal(t, int64(25), stats[metrics.BuildKey(DatabasePostgreSQL, "max")])
+
+	RemoveDatabaseConnectionStats(DatabasePostgreSQL, db1)
+	stats = collector.GetConnectionStats()
+	assert.Equal(t, int64(15), stats[metrics.BuildKey(DatabasePostgreSQL, "max")])
+
+	RemoveDatabaseConnectionStats(DatabasePostgreSQL, db2)
+	stats = collector.GetConnectionStats()
+	assert.Equal(t, int64(0), stats[metrics.BuildKey(DatabasePostgreSQL, "max")])
 }

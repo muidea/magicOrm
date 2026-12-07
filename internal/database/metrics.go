@@ -24,8 +24,12 @@ type connectionStatsSnapshot struct {
 	max    int64
 }
 
-var lastConnectionStats sync.Map
-var normalizedOperationCache sync.Map
+var (
+	connectionStatsMu        sync.Mutex
+	databasePoolStats        = make(map[string]map[*sql.DB]connectionStatsSnapshot)
+	lastAggregatedStats      = make(map[string]connectionStatsSnapshot)
+	normalizedOperationCache sync.Map
+)
 
 func RecordDatabaseQuery(databaseName string, sqlText string, duration time.Duration, err *cd.Error) {
 	if profiling.Enabled() {
@@ -65,6 +69,17 @@ func RecordDatabaseTransaction(databaseName string, txType string, success bool)
 	collector.RecordTransaction(databaseName, txType, success)
 }
 
+func aggregateConnectionStatsLocked(databaseName string) connectionStatsSnapshot {
+	var agg connectionStatsSnapshot
+	for _, snap := range databasePoolStats[databaseName] {
+		agg.active += snap.active
+		agg.idle += snap.idle
+		agg.open += snap.open
+		agg.max += snap.max
+	}
+	return agg
+}
+
 func UpdateDatabaseConnectionStats(databaseName string, dbHandle *sql.DB) {
 	collector := metricsdb.GetDatabaseMetricsCollector()
 	if collector == nil || dbHandle == nil {
@@ -79,15 +94,58 @@ func UpdateDatabaseConnectionStats(databaseName string, dbHandle *sql.DB) {
 		max:    int64(stats.MaxOpenConnections),
 	}
 
-	if pre, ok := lastConnectionStats.Load(databaseName); ok && pre == current {
+	connectionStatsMu.Lock()
+	pools := databasePoolStats[databaseName]
+	if pools == nil {
+		pools = make(map[*sql.DB]connectionStatsSnapshot)
+		databasePoolStats[databaseName] = pools
+	}
+	pools[dbHandle] = current
+	agg := aggregateConnectionStatsLocked(databaseName)
+	if prev, ok := lastAggregatedStats[databaseName]; ok && prev == agg {
+		connectionStatsMu.Unlock()
+		return
+	}
+	lastAggregatedStats[databaseName] = agg
+	connectionStatsMu.Unlock()
+
+	collector.UpdateConnectionStats(databaseName, "active", agg.active)
+	collector.UpdateConnectionStats(databaseName, "idle", agg.idle)
+	collector.UpdateConnectionStats(databaseName, "open", agg.open)
+	collector.UpdateConnectionStats(databaseName, "max", agg.max)
+}
+
+// RemoveDatabaseConnectionStats removes a closed pool handle and republishes the aggregate.
+func RemoveDatabaseConnectionStats(databaseName string, dbHandle *sql.DB) {
+	if dbHandle == nil {
 		return
 	}
 
-	lastConnectionStats.Store(databaseName, current)
-	collector.UpdateConnectionStats(databaseName, "active", current.active)
-	collector.UpdateConnectionStats(databaseName, "idle", current.idle)
-	collector.UpdateConnectionStats(databaseName, "open", current.open)
-	collector.UpdateConnectionStats(databaseName, "max", current.max)
+	connectionStatsMu.Lock()
+	pools := databasePoolStats[databaseName]
+	if pools != nil {
+		delete(pools, dbHandle)
+		if len(pools) == 0 {
+			delete(databasePoolStats, databaseName)
+		}
+	}
+	agg := aggregateConnectionStatsLocked(databaseName)
+	prev, ok := lastAggregatedStats[databaseName]
+	if ok && prev == agg {
+		connectionStatsMu.Unlock()
+		return
+	}
+	lastAggregatedStats[databaseName] = agg
+	connectionStatsMu.Unlock()
+
+	collector := metricsdb.GetDatabaseMetricsCollector()
+	if collector == nil {
+		return
+	}
+	collector.UpdateConnectionStats(databaseName, "active", agg.active)
+	collector.UpdateConnectionStats(databaseName, "idle", agg.idle)
+	collector.UpdateConnectionStats(databaseName, "open", agg.open)
+	collector.UpdateConnectionStats(databaseName, "max", agg.max)
 }
 
 func normalizeDatabaseOperation(sqlText string, fallback string) string {

@@ -1023,7 +1023,7 @@ func (s *Pool) connect(dsn string, maxConnNum int) (err *cd.Error) {
 // Uninitialized uninitialized executor pool
 func (s *Pool) Uninitialized() {
 	if s.dbHandle != nil {
-		database.UpdateDatabaseConnectionStats(database.DatabasePostgreSQL, s.dbHandle)
+		database.RemoveDatabaseConnectionStats(database.DatabasePostgreSQL, s.dbHandle)
 		_ = s.dbHandle.Close()
 		s.dbHandle = nil
 	}
