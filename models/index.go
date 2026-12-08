@@ -44,12 +44,17 @@ func (s Index) Verify(fields Fields) *cd.Error {
 	return nil
 }
 
+// IndexDeclarer is implemented by Go struct models that declare schema indexes.
+type IndexDeclarer interface {
+	GetIndexes() []Index
+}
+
 // IndexedModel is implemented by dynamic remote models carrying lifecycle
 // indexes. Like unique constraints, indexes follow the entity model rather
 // than deployment-managed SQL.
 type IndexedModel interface {
 	Model
-	GetIndexes() []Index
+	IndexDeclarer
 }
 
 // GetIndexes returns a defensive copy of model-declared indexes.

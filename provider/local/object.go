@@ -92,6 +92,22 @@ func (s *objectImpl) GetUniqueConstraints() []models.UniqueConstraint {
 	return ret
 }
 
+func (s *objectImpl) GetIndexes() []models.Index {
+	declaration, ok := s.Interface(true).(models.IndexDeclarer)
+	if !ok {
+		return nil
+	}
+	indexes := declaration.GetIndexes()
+	if len(indexes) == 0 {
+		return nil
+	}
+	ret := make([]models.Index, len(indexes))
+	for idx, index := range indexes {
+		ret[idx] = models.Index{Name: index.Name, Fields: append([]string(nil), index.Fields...)}
+	}
+	return ret
+}
+
 func (s *objectImpl) GetFields() (ret models.Fields) {
 	ret = make(models.Fields, len(s.fields))
 	for i, sf := range s.fields {

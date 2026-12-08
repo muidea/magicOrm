@@ -243,6 +243,11 @@ func type2Object(entityType reflect.Type) (ret *remote.Object, err *cd.Error) {
 			impl.UniqueConstraints = append(impl.UniqueConstraints, models.UniqueConstraint{Name: constraint.Name, Fields: append([]string(nil), constraint.Fields...)})
 		}
 	}
+	if declaration, ok := reflect.New(entityType).Interface().(models.IndexDeclarer); ok {
+		for _, index := range declaration.GetIndexes() {
+			impl.Indexes = append(impl.Indexes, models.Index{Name: index.Name, Fields: append([]string(nil), index.Fields...)})
+		}
+	}
 
 	hasPrimaryField := false
 	fieldNum := entityType.NumField()
