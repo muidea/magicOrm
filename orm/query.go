@@ -111,6 +111,14 @@ func summarizeSQL(sql string) string {
 }
 
 func buildQueryExecutionModel(vModel models.Model, expandBasicFields bool) (ret models.Model, err *cd.Error) {
+	return buildQueryExecutionModelWithOptions(vModel, expandBasicFields, true)
+}
+
+func buildFullQueryMaskModel(vModel models.Model) (ret models.Model, err *cd.Error) {
+	return buildQueryExecutionModelWithOptions(vModel, true, false)
+}
+
+func buildQueryExecutionModelWithOptions(vModel models.Model, expandBasicFields, respectResponseView bool) (ret models.Model, err *cd.Error) {
 	if vModel == nil {
 		err = cd.NewError(cd.IllegalParam, "query model is nil")
 		return
@@ -122,8 +130,17 @@ func buildQueryExecutionModel(vModel models.Model, expandBasicFields bool) (ret 
 		return
 	}
 
+	var fieldChecker responseFieldChecker
+	hasResponseChecker := false
+	if respectResponseView {
+		fieldChecker, hasResponseChecker = vModel.(responseFieldChecker)
+	}
+
 	for _, field := range maskModel.GetFields() {
 		if !models.IsBasicField(field) || models.IsValidField(field) || models.IsPtrField(field) {
+			continue
+		}
+		if hasResponseChecker && !models.IsPrimaryField(field) && !fieldChecker.ResponseIncludesField(field.GetName()) {
 			continue
 		}
 
@@ -145,10 +162,6 @@ func buildQueryExecutionModel(vModel models.Model, expandBasicFields bool) (ret 
 
 	ret = maskModel
 	return
-}
-
-func buildFullQueryMaskModel(vModel models.Model) (ret models.Model, err *cd.Error) {
-	return buildQueryExecutionModel(vModel, true)
 }
 
 type queryResponseMaskProvider interface {

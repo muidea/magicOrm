@@ -402,7 +402,7 @@ func TestQueryRunnerUsesLiteViewResponseMask(t *testing.T) {
 					return strings.Contains(sql, "tenant_QueryMaskViewModel") &&
 						len(args) == 1 && reflect.DeepEqual(args, []any{int64(1)})
 				},
-				rows: [][]any{{int64(1), "alpha", "detail-description"}},
+				rows: [][]any{{int64(1), "alpha"}},
 			},
 		},
 	}
@@ -411,6 +411,9 @@ func TestQueryRunnerUsesLiteViewResponseMask(t *testing.T) {
 	modelList, err := queryRunner.Query(queryFilter)
 	if err != nil {
 		t.Fatalf("Query failed: %v", err)
+	}
+	if len(executor.execCalls) != 1 || strings.Contains(executor.execCalls[0].sql, "\"description\"") {
+		t.Fatalf("LiteView Query should exclude detail-only column description from SQL, got calls=%+v", executor.execCalls)
 	}
 	if len(modelList) != 1 {
 		t.Fatalf("Query got %d rows", len(modelList))
@@ -496,7 +499,7 @@ func TestORMBatchQueryUsesLiteViewResponseMask(t *testing.T) {
 					return strings.Contains(sql, "tenant_QueryMaskViewModel") &&
 						len(args) == 1 && reflect.DeepEqual(args, []any{int64(1)})
 				},
-				rows: [][]any{{int64(1), "alpha", "detail-description"}},
+				rows: [][]any{{int64(1), "alpha"}},
 			},
 		},
 	}
@@ -510,6 +513,9 @@ func TestORMBatchQueryUsesLiteViewResponseMask(t *testing.T) {
 	queryResultList, err := queryImpl.BatchQuery(filter)
 	if err != nil {
 		t.Fatalf("BatchQuery failed: %v", err)
+	}
+	if len(executor.execCalls) != 1 || strings.Contains(executor.execCalls[0].sql, "\"description\"") {
+		t.Fatalf("LiteView BatchQuery should exclude detail-only column description from SQL, got calls=%+v", executor.execCalls)
 	}
 	if len(queryResultList) != 1 {
 		t.Fatalf("expected one result, got %d", len(queryResultList))
@@ -856,5 +862,99 @@ func TestApplyQueryResponseModelSkipsValidationDuringProjection(t *testing.T) {
 	}
 	if nameField.GetValue().Get() != nil {
 		t.Fatalf("projected name should stay nil, got %#v", nameField.GetValue().Get())
+	}
+}
+
+func TestRelationHydrationLiteViewExcludesDetailOnlyColumnsInSQL(t *testing.T) {
+	remoteProvider := provider.NewRemoteProvider("rel_lite", nil)
+	childObj := &remote.Object{
+		Name:    "relChild",
+		PkgPath: "github.com/muidea/magicOrm/orm",
+		Fields: []*remote.Field{
+			{
+				Name: "id",
+				Type: &remote.TypeImpl{Name: "int64", Value: models.TypeBigIntegerValue},
+				Spec: &remote.SpecImpl{FieldName: "id", PrimaryKey: true, ValueDeclare: models.AutoIncrement, ViewDeclare: []models.ViewDeclare{models.DetailView, models.LiteView}},
+			},
+			{
+				Name: "name",
+				Type: &remote.TypeImpl{Name: "string", Value: models.TypeStringValue},
+				Spec: &remote.SpecImpl{FieldName: "name", ViewDeclare: []models.ViewDeclare{models.DetailView, models.LiteView}},
+			},
+			{
+				Name: "options",
+				Type: &remote.TypeImpl{Name: "string", Value: models.TypeStringValue},
+				Spec: &remote.SpecImpl{FieldName: "options", ViewDeclare: []models.ViewDeclare{models.DetailView}},
+			},
+		},
+	}
+	parentObj := &remote.Object{
+		Name:    "relParent",
+		PkgPath: "github.com/muidea/magicOrm/orm",
+		Fields: []*remote.Field{
+			{
+				Name: "id",
+				Type: &remote.TypeImpl{Name: "int64", Value: models.TypeBigIntegerValue},
+				Spec: &remote.SpecImpl{FieldName: "id", PrimaryKey: true, ValueDeclare: models.AutoIncrement, ViewDeclare: []models.ViewDeclare{models.DetailView, models.LiteView}},
+			},
+			{
+				Name: "child",
+				Type: &remote.TypeImpl{Name: "relChild", PkgPath: "github.com/muidea/magicOrm/orm", Value: models.TypeStructValue, IsPtr: true},
+				Spec: &remote.SpecImpl{FieldName: "child", ViewDeclare: []models.ViewDeclare{models.DetailView, models.LiteView}},
+			},
+		},
+	}
+	for _, def := range []*remote.Object{childObj, parentObj} {
+		if _, err := remoteProvider.RegisterModel(def); err != nil {
+			t.Fatalf("RegisterModel(%s) failed: %v", def.Name, err)
+		}
+	}
+
+	filter, err := remoteProvider.GetEntityFilter(&remote.ObjectValue{
+		Name:    "relParent",
+		PkgPath: "github.com/muidea/magicOrm/orm",
+	}, models.DetailView)
+	if err != nil {
+		t.Fatalf("GetEntityFilter failed: %v", err)
+	}
+	if err := filter.Equal("id", int64(1)); err != nil {
+		t.Fatalf("Equal failed: %v", err)
+	}
+
+	executor := &fakeExecutor{
+		responses: []fakeQueryResponse{
+			{
+				match: func(sql string, _ []any) bool { return strings.Contains(sql, "rel_lite_RelParent\"") },
+				rows:  [][]any{{int64(1)}},
+			},
+			{
+				match: func(sql string, _ []any) bool { return strings.Contains(sql, "rel_lite_RelParentChild3RelChild\"") },
+				rows:  [][]any{{int64(1), int64(7)}},
+			},
+			{
+				match: func(sql string, _ []any) bool { return strings.Contains(sql, "rel_lite_RelChild\"") },
+				rows:  [][]any{{int64(7), "child-lite"}},
+			},
+		},
+	}
+
+	queryImpl := &impl{
+		context:       context.Background(),
+		executor:      executor,
+		modelProvider: remoteProvider,
+		modelCodec:    codec.New(remoteProvider, "rel_lite"),
+	}
+	rows, err := queryImpl.BatchQuery(filter)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("BatchQuery failed: rows=%d err=%v", len(rows), err)
+	}
+	var childSQL string
+	for _, call := range executor.execCalls {
+		if strings.Contains(call.sql, "rel_lite_RelChild\"") {
+			childSQL = call.sql
+		}
+	}
+	if childSQL == "" || strings.Contains(childSQL, "\"options\"") {
+		t.Fatalf("expected relation child SQL without detail-only column options, got %q (calls=%+v)", childSQL, executor.execCalls)
 	}
 }

@@ -86,9 +86,13 @@ func TestReadQueryPlanORMExecutionAndProjection(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				selectRow := []any{int64(8), int64(2), "scope", "private-detail"}
+				if kind == "remote" {
+					selectRow = []any{int64(8), int64(2), "scope"}
+				}
 				exec := &fakeExecutor{responses: []fakeQueryResponse{
 					{match: func(q string, _ []any) bool { return strings.Contains(q, "COUNT(*)") }, rows: [][]any{{sql.NullInt64{Int64: 1, Valid: true}}}},
-					{match: func(q string, _ []any) bool { return strings.Contains(q, "SELECT") }, rows: [][]any{{int64(8), int64(2), "scope", "private-detail"}}},
+					{match: func(q string, _ []any) bool { return strings.Contains(q, "SELECT") }, rows: [][]any{selectRow}},
 				}}
 				ctx, cancel := context.WithCancel(context.Background())
 				defer cancel()
