@@ -921,18 +921,21 @@ func TestRelationHydrationLiteViewExcludesDetailOnlyColumnsInSQL(t *testing.T) {
 		t.Fatalf("Equal failed: %v", err)
 	}
 
+	hasSQLIdent := func(sql, ident string) bool {
+		return strings.Contains(sql, `"`+ident+`"`) || strings.Contains(sql, "`"+ident+"`")
+	}
 	executor := &fakeExecutor{
 		responses: []fakeQueryResponse{
 			{
-				match: func(sql string, _ []any) bool { return strings.Contains(sql, "rel_lite_RelParent\"") },
+				match: func(sql string, _ []any) bool { return hasSQLIdent(sql, "rel_lite_RelParent") },
 				rows:  [][]any{{int64(1)}},
 			},
 			{
-				match: func(sql string, _ []any) bool { return strings.Contains(sql, "rel_lite_RelParentChild3RelChild\"") },
+				match: func(sql string, _ []any) bool { return hasSQLIdent(sql, "rel_lite_RelParentChild3RelChild") },
 				rows:  [][]any{{int64(1), int64(7)}},
 			},
 			{
-				match: func(sql string, _ []any) bool { return strings.Contains(sql, "rel_lite_RelChild\"") },
+				match: func(sql string, _ []any) bool { return hasSQLIdent(sql, "rel_lite_RelChild") },
 				rows:  [][]any{{int64(7), "child-lite"}},
 			},
 		},
@@ -950,11 +953,11 @@ func TestRelationHydrationLiteViewExcludesDetailOnlyColumnsInSQL(t *testing.T) {
 	}
 	var childSQL string
 	for _, call := range executor.execCalls {
-		if strings.Contains(call.sql, "rel_lite_RelChild\"") {
+		if hasSQLIdent(call.sql, "rel_lite_RelChild") {
 			childSQL = call.sql
 		}
 	}
-	if childSQL == "" || strings.Contains(childSQL, "\"options\"") {
+	if childSQL == "" || hasSQLIdent(childSQL, "options") || strings.Contains(strings.ToLower(childSQL), "options") {
 		t.Fatalf("expected relation child SQL without detail-only column options, got %q (calls=%+v)", childSQL, executor.execCalls)
 	}
 }
