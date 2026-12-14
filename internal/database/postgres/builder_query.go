@@ -167,18 +167,20 @@ func (s *Builder) BuildBatchQueryRelation(vModel models.Model, vField models.Fie
 	return
 }
 
+func isQueryMainColumnSelected(vModel models.Model, field models.Field) bool {
+	if !isWriteOnlyFieldSelectedForQuery(vModel, field) {
+		return false
+	}
+	if models.IsBasicField(field) {
+		return models.IsValidField(field) || (models.IsSliceField(field) && !models.IsPtrField(field))
+	}
+	return models.IsInlineReference(vModel, field) && (models.IsValidField(field) || models.IsAssignedField(field))
+}
+
 func (s *Builder) getFieldQueryNames(vModel models.Model) (ret string, err *cd.Error) {
 	str := ""
 	for _, field := range vModel.GetFields() {
-		// 检查 wo 约束，这些字段在查询时应该被排除
-		if !isWriteOnlyFieldSelectedForQuery(vModel, field) {
-			continue
-		}
-		// Query 时：基础列中，已赋值或“值类型 slice”（如 []int）均拉取，以便完整加载行；指针型未赋值不拉取
-		if !models.IsBasicField(field) {
-			continue
-		}
-		if !models.IsValidField(field) && !(models.IsSliceField(field) && !models.IsPtrField(field)) {
+		if !isQueryMainColumnSelected(vModel, field) {
 			continue
 		}
 
@@ -196,14 +198,12 @@ func (s *Builder) getFieldQueryNames(vModel models.Model) (ret string, err *cd.E
 func (s *Builder) BuildModuleValueHolder(vModel models.Model) (ret []any, err *cd.Error) {
 	items := []any{}
 	for _, field := range vModel.GetFields() {
-		if !models.IsBasicField(field) {
+		if !isQueryMainColumnSelected(vModel, field) {
 			continue
 		}
-		if !models.IsValidField(field) && !(models.IsSliceField(field) && !models.IsPtrField(field)) {
-			continue
-		}
-		// 检查 wo 约束，这些字段在查询时应该被排除
-		if !isWriteOnlyFieldSelectedForQuery(vModel, field) {
+		if models.IsInlineReference(vModel, field) {
+			var placeholder any
+			items = append(items, &placeholder)
 			continue
 		}
 

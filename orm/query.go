@@ -33,18 +33,26 @@ var relationMissWarnTracker = struct {
 	lastWarnAt: map[string]time.Time{},
 }
 
+type querySelectedColumn struct {
+	fieldIndex  int
+	isInlineRef bool
+	fieldName   string
+	fieldType   models.Type
+	relationPK  models.Field
+}
+
 type queryRunner struct {
 	baseRunner
-	responseModel            models.Model
-	responseByMask           bool
-	skipProjectResponse      bool
-	relationCache            map[string]models.Model
-	relationMisses           map[string]struct{}
-	relationEdges            map[string][]any
-	relationWarns            map[string]struct{}
-	lastQuerySQL             string
-	lastQueryArgs            int
-	selectedBasicFieldIndexs []int
+	responseModel       models.Model
+	responseByMask      bool
+	skipProjectResponse bool
+	relationCache       map[string]models.Model
+	relationMisses      map[string]struct{}
+	relationEdges       map[string][]any
+	relationWarns       map[string]struct{}
+	lastQuerySQL        string
+	lastQueryArgs       int
+	selectedColumns     []querySelectedColumn
 }
 
 type relationPrefetchGroup struct {
@@ -70,33 +78,38 @@ func durationMs(val time.Duration) float64 {
 	return float64(val) / float64(time.Millisecond)
 }
 
-func selectedQueryBasicFieldCount(vModel models.Model) int {
-	return len(selectedQueryBasicFieldIndexes(vModel))
-}
-
-func selectedQueryBasicFieldIndexes(vModel models.Model) []int {
+func selectedQueryColumns(vModel models.Model) []querySelectedColumn {
 	if vModel == nil {
 		return nil
 	}
 
 	fields := vModel.GetFields()
-	indexes := make([]int, 0, len(fields))
+	cols := make([]querySelectedColumn, 0, len(fields))
 	for idx, field := range fields {
-		if !models.IsBasicField(field) {
-			continue
-		}
-		if !models.IsValidField(field) && !(models.IsSliceField(field) && !models.IsPtrField(field)) {
-			continue
-		}
-
 		if !isWriteOnlyFieldSelectedForQuery(vModel, field) {
 			continue
 		}
-
-		indexes = append(indexes, idx)
+		if models.IsBasicField(field) {
+			if !models.IsValidField(field) && !(models.IsSliceField(field) && !models.IsPtrField(field)) {
+				continue
+			}
+			cols = append(cols, querySelectedColumn{
+				fieldIndex: idx,
+				fieldName:  field.GetName(),
+			})
+			continue
+		}
+		if models.IsInlineReference(vModel, field) && (models.IsValidField(field) || models.IsAssignedField(field)) {
+			cols = append(cols, querySelectedColumn{
+				fieldIndex:  idx,
+				isInlineRef: true,
+				fieldName:   field.GetName(),
+				fieldType:   field.GetType(),
+			})
+		}
 	}
 
-	return indexes
+	return cols
 }
 
 func summarizeSQL(sql string) string {
@@ -311,15 +324,15 @@ func newQueryRunner(
 	skipProjectResponse := canSkipProjectResponse(vModel, responseModel, responseByMask)
 
 	return &queryRunner{
-		baseRunner:               newBaseRunner(ctx, vModel, executor, provider, modelCodec, batchFilter, deepLevel),
-		responseModel:            responseModel,
-		responseByMask:           responseByMask,
-		skipProjectResponse:      skipProjectResponse,
-		relationCache:            map[string]models.Model{},
-		relationMisses:           map[string]struct{}{},
-		relationEdges:            map[string][]any{},
-		relationWarns:            map[string]struct{}{},
-		selectedBasicFieldIndexs: selectedQueryBasicFieldIndexes(vModel),
+		baseRunner:          newBaseRunner(ctx, vModel, executor, provider, modelCodec, batchFilter, deepLevel),
+		responseModel:       responseModel,
+		responseByMask:      responseByMask,
+		skipProjectResponse: skipProjectResponse,
+		relationCache:       map[string]models.Model{},
+		relationMisses:      map[string]struct{}{},
+		relationEdges:       map[string][]any{},
+		relationWarns:       map[string]struct{}{},
+		selectedColumns:     selectedQueryColumns(vModel),
 	}
 }
 
@@ -956,7 +969,7 @@ func (s *queryRunner) innerQuery(vModel models.Model, filter models.Filter) (ret
 		}
 	}()
 
-	fieldCount := len(s.selectedBasicFieldIndexs)
+	fieldCount := len(s.selectedColumns)
 	referenceVal := make([]any, fieldCount)
 	queryList := resultItemsList{}
 	stageStartTime = time.Now()
@@ -980,19 +993,76 @@ func (s *queryRunner) innerQuery(vModel models.Model, filter models.Filter) (ret
 	return
 }
 
+func (s *queryRunner) resolveInlineRelationPK(colIdx int) (models.Field, *cd.Error) {
+	col := &s.selectedColumns[colIdx]
+	if col.relationPK != nil {
+		return col.relationPK, nil
+	}
+	if s.modelProvider == nil || col.fieldType == nil {
+		return nil, cd.NewError(cd.Unexpected, "inline relation model provider is unavailable")
+	}
+	relationModel, modelErr := s.modelProvider.GetTypeModel(col.fieldType)
+	if modelErr != nil {
+		return nil, modelErr
+	}
+	relationPK := relationModel.GetPrimaryField()
+	if relationPK == nil {
+		return nil, cd.NewError(cd.Unexpected, "inline relation model missing primary field")
+	}
+	col.relationPK = relationPK
+	return relationPK, nil
+}
+
 func (s *queryRunner) innerAssignBasic(vModel models.Model, queryVal resultItems) (ret models.Model, err *cd.Error) {
 	qModel := vModel.Copy(models.OriginView)
 	qFields := qModel.GetFields()
-	for idx, fieldIdx := range s.selectedBasicFieldIndexs {
-		if fieldIdx < 0 || fieldIdx >= len(qFields) {
+	hasInlineRef := false
+	for idx, col := range s.selectedColumns {
+		if col.isInlineRef {
+			hasInlineRef = true
+			continue
+		}
+		if col.fieldIndex < 0 || col.fieldIndex >= len(qFields) {
 			err = cd.NewError(cd.Unexpected, "query basic field index out of range")
 			return
 		}
 
-		err = s.assignBasicField(qFields[fieldIdx], queryVal[idx])
+		err = s.assignBasicField(qFields[col.fieldIndex], queryVal[idx])
 		if err != nil {
 			slog.Error("queryRunner failed", "error", err.Error())
 			return
+		}
+	}
+
+	if hasInlineRef && s.deepLevel <= maxDeepLevel {
+		pkField := qModel.GetPrimaryField()
+		if pkField != nil && models.IsAssignedField(pkField) {
+			leftID, leftErr := s.modelCodec.ExtractBasicFieldValue(pkField, pkField.GetValue().Get())
+			if leftErr != nil {
+				err = leftErr
+				return
+			}
+			for idx, col := range s.selectedColumns {
+				if !col.isInlineRef {
+					continue
+				}
+				rawVal := queryVal[idx]
+				if rawVal == nil {
+					s.cacheRelationEdge(qModel.GetPkgKey(), col.fieldName, leftID, nil)
+					continue
+				}
+				relationPK, pkErr := s.resolveInlineRelationPK(idx)
+				if pkErr != nil {
+					err = pkErr
+					return
+				}
+				rightID, rightErr := s.modelCodec.ExtractBasicFieldValue(relationPK, rawVal)
+				if rightErr != nil {
+					err = rightErr
+					return
+				}
+				s.cacheRelationEdge(qModel.GetPkgKey(), col.fieldName, leftID, []any{rightID})
+			}
 		}
 	}
 

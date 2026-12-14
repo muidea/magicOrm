@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	cd "github.com/muidea/magicCommon/def"
 
@@ -35,11 +36,16 @@ var (
 	ownerPoolLocks             [64]sync.Mutex
 
 	ormMetricCollector *metricsorm.ORMMetricsCollector
+	poolStatsNow       = time.Now
 )
 
-func poolStatsChanged(prev, curr database.PoolStats) bool {
-	return prev.MaxOpenConnections != curr.MaxOpenConnections ||
-		prev.WaitCount != curr.WaitCount
+const poolStatsThrottleInterval = 15 * time.Second
+
+type poolStatsState struct {
+	mu           sync.Mutex
+	lastStats    database.PoolStats
+	lastLoggedAt time.Time
+	initialized  bool
 }
 
 func logPoolStats(owner, event string, pool database.Pool, force bool) {
@@ -48,11 +54,28 @@ func logPoolStats(owner, event string, pool database.Pool, force bool) {
 	}
 
 	stats := pool.GetStats()
-	prevVal, ok := name2LastPoolStats.Load(owner)
-	prevStats, _ := prevVal.(database.PoolStats)
-	shouldLog := force || !ok || poolStatsChanged(prevStats, stats)
+	now := poolStatsNow()
+	val, ok := name2LastPoolStats.Load(owner)
+	if !ok {
+		val, _ = name2LastPoolStats.LoadOrStore(owner, &poolStatsState{})
+	}
+	state, stateOK := val.(*poolStatsState)
+	if !stateOK || state == nil {
+		state = &poolStatsState{}
+		name2LastPoolStats.Store(owner, state)
+	}
 
-	name2LastPoolStats.Store(owner, stats)
+	state.mu.Lock()
+	shouldLog := force || !state.initialized ||
+		stats.MaxOpenConnections != state.lastStats.MaxOpenConnections ||
+		(stats.WaitCount > state.lastStats.WaitCount && now.Sub(state.lastLoggedAt) >= poolStatsThrottleInterval)
+	if shouldLog {
+		state.lastStats = stats
+		state.lastLoggedAt = now
+		state.initialized = true
+	}
+	state.mu.Unlock()
+
 	if !shouldLog {
 		return
 	}

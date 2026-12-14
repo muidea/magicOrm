@@ -260,15 +260,12 @@ func TestInlineReferenceQueryHydratesFromMainTable(t *testing.T) {
 					t.Fatal(err)
 				}
 				target := c.ConstructModelTableName(targetModel)
-				rows := [][]any{}
+				var fkVal any
 				if hasTarget {
-					rows = [][]any{{int64(1), int64(9)}}
+					fkVal = int64(9)
 				}
 				executor := &fakeExecutor{responses: []fakeQueryResponse{
-					{match: func(sql string, args []any) bool {
-						return strings.Contains(sql, host) && strings.Contains(sql, "IS NOT NULL")
-					}, rows: rows},
-					{match: func(sql string, args []any) bool { return strings.Contains(sql, host) }, rows: [][]any{{int64(1), int64(7)}}},
+					{match: func(sql string, args []any) bool { return strings.Contains(sql, host) }, rows: [][]any{{int64(1), int64(7), fkVal}}},
 					{match: func(sql string, args []any) bool { return strings.Contains(sql, target) }, rows: [][]any{{int64(9)}}},
 				}}
 				response := model.Copy(models.DetailView)
@@ -280,6 +277,11 @@ func TestInlineReferenceQueryHydratesFromMainTable(t *testing.T) {
 				results, err := runner.Query(nil)
 				if err != nil || len(results) != 1 {
 					t.Fatal("主表引用回读失败", kind, batch, hasTarget, err)
+				}
+				for _, call := range executor.execCalls {
+					if strings.Contains(call.sql, "IS NOT NULL") {
+						t.Fatalf("inline FK should be prefilled from main query without secondary IS NOT NULL query: %s", call.sql)
+					}
 				}
 				value, err := helper.GetObjectValue(results[0].Interface(true))
 				if err != nil {
@@ -296,6 +298,134 @@ func TestInlineReferenceQueryHydratesFromMainTable(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestInlineReferenceBatchQueryPrefillsMixedAndNullableFKsWithoutRelationRequery(t *testing.T) {
+	for _, kind := range []string{"local", "remote"} {
+		t.Run(kind, func(t *testing.T) {
+			p, model := inlineReferenceFixture(t, kind, &inlineReferenceSample{ID: 1})
+			c := codec.New(p, "inline")
+			host := c.ConstructModelTableName(model)
+			targetModel, err := p.GetTypeModel(model.GetField("target").GetType())
+			if err != nil {
+				t.Fatal(err)
+			}
+			target := c.ConstructModelTableName(targetModel)
+			executor := &fakeExecutor{responses: []fakeQueryResponse{
+				{
+					match: func(sql string, args []any) bool { return strings.Contains(sql, host) },
+					rows: [][]any{
+						{int64(1), int64(7), int64(9)},
+						{int64(2), int64(8), nil},
+					},
+				},
+				{match: func(sql string, args []any) bool { return strings.Contains(sql, target) }, rows: [][]any{{int64(9)}}},
+			}}
+
+			handler := &impl{context: context.Background(), executor: executor, modelProvider: p, modelCodec: c, validationMgr: newDefaultValidationManager()}
+			filter, filterErr := p.GetModelFilter(model.Copy(models.LiteView))
+			if filterErr != nil {
+				t.Fatal(filterErr)
+			}
+			results, batchErr := handler.BatchQuery(filter)
+			if batchErr != nil || len(results) != 2 {
+				t.Fatalf("BatchQuery failed: results=%d err=%v", len(results), batchErr)
+			}
+			if len(executor.execCalls) != 2 {
+				t.Fatalf("expected exactly 2 queries (host + target), got %d: %#v", len(executor.execCalls), executor.execCalls)
+			}
+			for _, call := range executor.execCalls {
+				if strings.Contains(call.sql, "IS NOT NULL") {
+					t.Fatalf("unexpected secondary relation key query: %s", call.sql)
+				}
+			}
+
+			val0, err := helper.GetObjectValue(results[0].Interface(true))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if targetObj, ok := val0.GetFieldValue("target").(*remote.ObjectValue); !ok || targetObj.GetFieldValue("id") != int64(9) {
+				t.Fatalf("expected row 0 target id=9, got %#v", val0.GetFieldValue("target"))
+			}
+			val1, err := helper.GetObjectValue(results[1].Interface(true))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if val1.GetFieldValue("target") != nil {
+				t.Fatalf("expected row 1 null target, got %#v", val1.GetFieldValue("target"))
+			}
+		})
+	}
+}
+
+func TestInlineReferenceMetaViewAndMaskExclusionFallbackCleanly(t *testing.T) {
+	p, model := inlineReferenceFixture(t, "remote", &inlineReferenceSample{ID: 1})
+	c := codec.New(p, "inline")
+	host := c.ConstructModelTableName(model)
+
+	// Masked filter excluding inline-FK field must neither select the FK column nor query relations.
+	maskObj := model.Copy(models.OriginView).(*remote.Object)
+	maskVal := &remote.ObjectValue{
+		Name:    maskObj.Name,
+		PkgPath: maskObj.PkgPath,
+		Fields:  []*remote.FieldValue{{Name: "stamp", Value: int64(0), Assigned: true}},
+	}
+	filter, err := p.GetModelFilter(maskObj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := filter.ValueMask(maskVal); err != nil {
+		t.Fatal(err)
+	}
+	executor := &fakeExecutor{responses: []fakeQueryResponse{
+		{
+			match: func(sql string, args []any) bool { return strings.Contains(sql, host) },
+			rows:  [][]any{{int64(1), int64(7)}},
+		},
+	}}
+	handler := &impl{context: context.Background(), executor: executor, modelProvider: p, modelCodec: c, validationMgr: newDefaultValidationManager()}
+	results, queryErr := handler.BatchQuery(filter)
+	if queryErr != nil || len(results) != 1 {
+		t.Fatalf("masked BatchQuery failed: %v", queryErr)
+	}
+	if len(executor.execCalls) != 1 || strings.Contains(executor.execCalls[0].sql, "\"target\"") {
+		t.Fatalf("masked query without inline FK should only query selected basic columns, got %#v", executor.execCalls)
+	}
+
+	// MetaView leaves pointer inline-FK unselected in main query and falls back cleanly.
+	metaFilter, err := p.GetModelFilter(model.Copy(models.MetaView))
+	if err != nil {
+		t.Fatal(err)
+	}
+	targetModel, err := p.GetTypeModel(model.GetField("target").GetType())
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := c.ConstructModelTableName(targetModel)
+	metaExec := &fakeExecutor{responses: []fakeQueryResponse{
+		{
+			match: func(sql string, args []any) bool {
+				return strings.Contains(sql, host) && strings.Contains(sql, "IS NOT NULL")
+			},
+			rows: [][]any{{int64(1), int64(9)}},
+		},
+		{
+			match: func(sql string, args []any) bool { return strings.Contains(sql, host) },
+			rows:  [][]any{{int64(1), int64(7)}},
+		},
+		{
+			match: func(sql string, args []any) bool { return strings.Contains(sql, target) },
+			rows:  [][]any{{int64(9)}},
+		},
+	}}
+	metaHandler := &impl{context: context.Background(), executor: metaExec, modelProvider: p, modelCodec: c, validationMgr: newDefaultValidationManager()}
+	metaRes, metaErr := metaHandler.BatchQuery(metaFilter)
+	if metaErr != nil || len(metaRes) != 1 {
+		t.Fatalf("MetaView BatchQuery fallback failed: %v", metaErr)
+	}
+	if len(metaExec.execCalls) != 3 {
+		t.Fatalf("expected MetaView fallback to execute 3 queries, got %d: %#v", len(metaExec.execCalls), metaExec.execCalls)
 	}
 }
 
