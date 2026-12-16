@@ -84,9 +84,12 @@ func TestNormalizeDatabaseOperation(t *testing.T) {
 		want     string
 	}{
 		{name: "blank sql", sqlText: "   ", fallback: "query", want: "query"},
+		{name: "leading whitespace", sqlText: "\n\t  select * FROM users", fallback: "query", want: "select"},
 		{name: "simple select", sqlText: "SELECT * FROM users", fallback: "query", want: "select"},
+		{name: "mixed case update", sqlText: "UpDaTe users SET name = $1", fallback: "execute", want: "update"},
 		{name: "uppercase ddl", sqlText: "ALTER TABLE users ADD COLUMN age INT", fallback: "execute", want: "alter"},
 		{name: "cte select", sqlText: "WITH cte AS (SELECT 1) SELECT * FROM users", fallback: "query", want: "select"},
+		{name: "cte update", sqlText: "  with cte as (select 1) DELETE FROM users", fallback: "execute", want: "delete"},
 		{name: "unknown statement", sqlText: "VACUUM users", fallback: "execute", want: "execute"},
 	}
 
@@ -118,15 +121,13 @@ func TestDatabaseMetricHelpersWithoutCollector(t *testing.T) {
 	UpdateDatabaseConnectionStats(DatabasePostgreSQL, nil)
 }
 
-func TestCachedDatabaseOperation(t *testing.T) {
-	normalizedOperationCache = sync.Map{}
-
-	op := cachedDatabaseOperation("SELECT * FROM users", "query")
-	assert.Equal(t, "select", op)
-
-	cached, ok := normalizedOperationCache.Load("query\x00SELECT * FROM users")
-	assert.True(t, ok)
-	assert.Equal(t, "select", cached)
+func TestNormalizeDatabaseOperationZeroAllocs(t *testing.T) {
+	allocs := testing.AllocsPerRun(200, func() {
+		if op := normalizeDatabaseOperation("WITH cte AS (SELECT 1) SELECT * FROM users WHERE id IN ($1, $2, $3)", "query"); op != "select" {
+			t.Fatalf("unexpected op %q", op)
+		}
+	})
+	assert.Zero(t, allocs)
 }
 
 type noopConnector struct{}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/lib/pq"
 	cd "github.com/muidea/magicCommon/def"
 	"github.com/muidea/magicOrm/internal/database"
 )
@@ -214,6 +215,73 @@ func TestTransactionThreeScopesAndCanceledBegin(t *testing.T) {
 			}
 			if recorder.begins != 2 || recorder.commits != 1 {
 				t.Fatal("reuse did not establish actual new transaction", recorder)
+			}
+		})
+	}
+}
+
+type abortLatchConnector struct {
+	queryErr error
+}
+
+type abortLatchConn struct {
+	owner *abortLatchConnector
+}
+
+type abortLatchTx struct{}
+
+func (c *abortLatchConnector) Connect(context.Context) (driver.Conn, error) {
+	return &abortLatchConn{owner: c}, nil
+}
+func (*abortLatchConnector) Driver() driver.Driver { return serializableDriver{} }
+func (*abortLatchConn) Prepare(string) (driver.Stmt, error) {
+	return nil, errors.New("unexpected Prepare")
+}
+func (*abortLatchConn) Close() error              { return nil }
+func (*abortLatchConn) Begin() (driver.Tx, error) { return abortLatchTx{}, nil }
+func (*abortLatchConn) BeginTx(context.Context, driver.TxOptions) (driver.Tx, error) {
+	return abortLatchTx{}, nil
+}
+func (c *abortLatchConn) QueryContext(context.Context, string, []driver.NamedValue) (driver.Rows, error) {
+	return nil, c.owner.queryErr
+}
+func (c *abortLatchConn) ExecContext(context.Context, string, []driver.NamedValue) (driver.Result, error) {
+	return nil, &pq.Error{Code: "25P02", Message: "current transaction is aborted"}
+}
+func (abortLatchTx) Commit() error   { return pq.ErrInFailedTransaction }
+func (abortLatchTx) Rollback() error { return nil }
+
+func TestTransactionAbortLatchesInitialSerializationConflict(t *testing.T) {
+	for _, kind := range []string{"host", "connection"} {
+		t.Run(kind, func(t *testing.T) {
+			db := sql.OpenDB(&abortLatchConnector{
+				queryErr: &pq.Error{Code: "40001", Message: "could not serialize access due to concurrent update"},
+			})
+			defer db.Close()
+			var executor database.Executor = &HostExecutor{dbHandle: db, executeContetxt: context.Background()}
+			if kind == "connection" {
+				conn, err := db.Conn(context.Background())
+				if err != nil {
+					t.Fatal(err)
+				}
+				executor = &ConnExecutor{dbConnPtr: conn, executeContetxt: context.Background()}
+			}
+			defer executor.Release()
+
+			if err := executor.(database.SerializableTransactionExecutor).BeginSerializableTransaction(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := executor.Query("SELECT 1", false); err == nil || err.Code != cd.VersionConflict {
+				t.Fatalf("expected VersionConflict from initial 40001, got %v", err)
+			}
+			if _, err := executor.Execute("UPDATE t SET v = 1"); err == nil || err.Code != cd.VersionConflict {
+				t.Fatalf("expected latched VersionConflict on follow-up execute, got %v", err)
+			}
+			if err := executor.CommitTransaction(); err == nil || err.Code != cd.VersionConflict {
+				t.Fatalf("expected latched VersionConflict on commit, got %v", err)
+			}
+			if err := executor.RollbackTransaction(); err != nil {
+				t.Fatalf("unexpected error on post-abort rollback: %v", err)
 			}
 		})
 	}

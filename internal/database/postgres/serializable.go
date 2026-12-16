@@ -32,6 +32,7 @@ func (s *ConnExecutor) BeginSerializableTransaction() (err *cd.Error) {
 	}
 	s.dbTx = tx
 	s.dbTxCount = 1
+	s.txAbortErr = nil
 	return nil
 }
 
@@ -59,5 +60,6 @@ func (s *HostExecutor) BeginSerializableTransaction() (err *cd.Error) {
 	}
 	s.dbTx = tx
 	s.dbTxCount = 1
+	s.txAbortErr = nil
 	return nil
 }

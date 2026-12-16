@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	cd "github.com/muidea/magicCommon/def"
 	"github.com/muidea/magicOrm/internal/database/codec"
 	"github.com/muidea/magicOrm/models"
 	"github.com/muidea/magicOrm/provider"
@@ -223,4 +224,88 @@ func TestInsertRunnerProjectsWriteResponseByDetailView(t *testing.T) {
 	if got := insertedValue.GetFieldValue("namespace"); got != nil {
 		t.Fatalf("namespace without detail view should not be returned, got %#v", got)
 	}
+}
+
+type failingQueryExecutor struct {
+	fakeExecutor
+	queryErr *cd.Error
+}
+
+func (f *failingQueryExecutor) Query(sql string, needCols bool, args ...any) ([]string, *cd.Error) {
+	f.execCalls = append(f.execCalls, fakeExecCall{kind: "query", sql: sql, args: append([]any(nil), args...)})
+	return nil, f.queryErr
+}
+
+func TestUpdateRunnerPropagatesVersionConflictWithoutSwallowing(t *testing.T) {
+	remoteProvider := provider.NewRemoteProvider("tenant", nil)
+	object := &remote.Object{
+		Name:    "ConflictItem",
+		PkgPath: "/vmi/test",
+		Fields: []*remote.Field{
+			{
+				Name: "id",
+				Type: &remote.TypeImpl{Name: "int64", Value: models.TypeBigIntegerValue},
+				Spec: &remote.SpecImpl{PrimaryKey: true, ValueDeclare: models.AutoIncrement, ViewDeclare: []models.ViewDeclare{models.DetailView, models.LiteView}, Constraint: "ro"},
+			},
+			{
+				Name: "name",
+				Type: &remote.TypeImpl{Name: "string", Value: models.TypeStringValue},
+				Spec: &remote.SpecImpl{ViewDeclare: []models.ViewDeclare{models.DetailView, models.LiteView}},
+			},
+			{
+				Name: "createTime",
+				Type: &remote.TypeImpl{Name: "int64", Value: models.TypeBigIntegerValue},
+				Spec: &remote.SpecImpl{ViewDeclare: []models.ViewDeclare{models.DetailView}, Constraint: "ro"},
+			},
+		},
+	}
+	if _, err := remoteProvider.RegisterModel(object); err != nil {
+		t.Fatalf("RegisterModel failed: %v", err)
+	}
+
+	t.Run("pre-update readonly query propagates 40001 before updateHost", func(t *testing.T) {
+		val := &remote.ObjectValue{
+			Name:    "ConflictItem",
+			PkgPath: "/vmi/test",
+			Fields: []*remote.FieldValue{
+				{Name: "id", Value: int64(1), Assigned: true},
+				{Name: "name", Value: "updated", Assigned: true},
+				{Name: "createTime", Value: int64(999), Assigned: true},
+			},
+		}
+		entityModel, err := remoteProvider.GetEntityModel(val, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec := &failingQueryExecutor{queryErr: cd.NewError(cd.VersionConflict, "pq: could not serialize access due to concurrent update")}
+		runner := newUpdateRunner(context.Background(), entityModel, exec, remoteProvider, codec.New(remoteProvider, "tenant"))
+		if _, uErr := runner.Update(); uErr == nil || uErr.Code != cd.VersionConflict {
+			t.Fatalf("expected VersionConflict from pre-query, got %v", uErr)
+		}
+		for _, call := range exec.execCalls {
+			if call.kind == "exec" {
+				t.Fatalf("must not execute UPDATE after aborted pre-query: %#v", exec.execCalls)
+			}
+		}
+	})
+
+	t.Run("post-update stored response query propagates 40001", func(t *testing.T) {
+		val := &remote.ObjectValue{
+			Name:    "ConflictItem",
+			PkgPath: "/vmi/test",
+			Fields: []*remote.FieldValue{
+				{Name: "id", Value: int64(1), Assigned: true},
+				{Name: "name", Value: "updated", Assigned: true},
+			},
+		}
+		entityModel, err := remoteProvider.GetEntityModel(val, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec := &failingQueryExecutor{queryErr: cd.NewError(cd.VersionConflict, "pq: could not serialize access due to concurrent update")}
+		runner := newUpdateRunner(context.Background(), entityModel, exec, remoteProvider, codec.New(remoteProvider, "tenant"))
+		if _, uErr := runner.Update(); uErr == nil || uErr.Code != cd.VersionConflict {
+			t.Fatalf("expected VersionConflict from post-query, got %v", uErr)
+		}
+	})
 }

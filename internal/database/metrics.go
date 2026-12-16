@@ -25,22 +25,22 @@ type connectionStatsSnapshot struct {
 }
 
 var (
-	connectionStatsMu        sync.Mutex
-	databasePoolStats        = make(map[string]map[*sql.DB]connectionStatsSnapshot)
-	lastAggregatedStats      = make(map[string]connectionStatsSnapshot)
-	normalizedOperationCache sync.Map
+	connectionStatsMu   sync.Mutex
+	databasePoolStats   = make(map[string]map[*sql.DB]connectionStatsSnapshot)
+	lastAggregatedStats = make(map[string]connectionStatsSnapshot)
 )
 
 func RecordDatabaseQuery(databaseName string, sqlText string, duration time.Duration, err *cd.Error) {
+	op := normalizeDatabaseOperation(sqlText, "query")
 	if profiling.Enabled() {
-		profiling.Record("sql-query", databaseName+":"+normalizeDatabaseOperation(sqlText, "query"), duration, err != nil)
+		profiling.Record("sql-query", databaseName+":"+op, duration, err != nil)
 	}
 	collector := metricsdb.GetDatabaseMetricsCollector()
 	if collector == nil {
 		return
 	}
 
-	collector.RecordQuery(databaseName, cachedDatabaseOperation(sqlText, "query"), duration, cd.ToStdError(err))
+	collector.RecordQuery(databaseName, op, duration, cd.ToStdError(err))
 }
 
 func RecordDatabaseExecution(databaseName string, sqlText string, success bool, durations ...time.Duration) {
@@ -48,15 +48,16 @@ func RecordDatabaseExecution(databaseName string, sqlText string, success bool, 
 	if len(durations) > 0 {
 		duration = durations[0]
 	}
+	op := normalizeDatabaseOperation(sqlText, "execute")
 	if profiling.Enabled() {
-		profiling.Record("sql-execute", databaseName+":"+normalizeDatabaseOperation(sqlText, "execute"), duration, !success)
+		profiling.Record("sql-execute", databaseName+":"+op, duration, !success)
 	}
 	collector := metricsdb.GetDatabaseMetricsCollector()
 	if collector == nil {
 		return
 	}
 
-	collector.RecordExecution(databaseName, cachedDatabaseOperation(sqlText, "execute"), success)
+	collector.RecordExecution(databaseName, op, success)
 }
 
 func RecordDatabaseTransaction(databaseName string, txType string, success bool) {
@@ -148,47 +149,137 @@ func RemoveDatabaseConnectionStats(databaseName string, dbHandle *sql.DB) {
 	collector.UpdateConnectionStats(databaseName, "max", agg.max)
 }
 
-func normalizeDatabaseOperation(sqlText string, fallback string) string {
-	sqlText = strings.TrimSpace(strings.ToLower(sqlText))
-	if sqlText == "" {
-		return fallback
-	}
+func isASCIIWhitespace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\f' || b == '\v'
+}
 
-	if strings.HasPrefix(sqlText, "with ") {
-		if idx := strings.LastIndex(sqlText, ")"); idx >= 0 && idx+1 < len(sqlText) {
-			remaining := strings.TrimSpace(sqlText[idx+1:])
-			if remaining != "" {
-				sqlText = remaining
+func skipASCIIWhitespace(sqlText string, pos int) int {
+	for pos < len(sqlText) && isASCIIWhitespace(sqlText[pos]) {
+		pos++
+	}
+	return pos
+}
+
+func scanTokenAt(sqlText string, pos int) (string, int) {
+	start := skipASCIIWhitespace(sqlText, pos)
+	end := start
+	for end < len(sqlText) && !isASCIIWhitespace(sqlText[end]) && sqlText[end] != '(' {
+		end++
+	}
+	return sqlText[start:end], end
+}
+
+func skipParenthesizedBlock(sqlText string, pos int) (int, bool) {
+	depth := 0
+	inSingleQuote := false
+	inDoubleQuote := false
+	for i := pos; i < len(sqlText); i++ {
+		ch := sqlText[i]
+		if inSingleQuote {
+			if ch == '\'' {
+				if i+1 < len(sqlText) && sqlText[i+1] == '\'' {
+					i++
+				} else {
+					inSingleQuote = false
+				}
+			}
+			continue
+		}
+		if inDoubleQuote {
+			if ch == '"' {
+				if i+1 < len(sqlText) && sqlText[i+1] == '"' {
+					i++
+				} else {
+					inDoubleQuote = false
+				}
+			}
+			continue
+		}
+		switch ch {
+		case '\'':
+			inSingleQuote = true
+		case '"':
+			inDoubleQuote = true
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return i + 1, true
 			}
 		}
 	}
+	return len(sqlText), false
+}
 
-	fields := strings.Fields(sqlText)
-	if len(fields) == 0 {
-		return fallback
-	}
-
-	switch fields[0] {
-	case "select", "insert", "update", "delete", "create", "drop", "alter", "truncate", "replace", "show", "describe", "explain":
-		return fields[0]
-	default:
-		return fallback
+func scanCTEMainToken(sqlText string, pos int) string {
+	for {
+		parenStart := strings.IndexByte(sqlText[pos:], '(')
+		if parenStart < 0 {
+			return ""
+		}
+		afterParen, closed := skipParenthesizedBlock(sqlText, pos+parenStart)
+		if !closed {
+			return ""
+		}
+		next := skipASCIIWhitespace(sqlText, afterParen)
+		if next >= len(sqlText) {
+			return ""
+		}
+		if sqlText[next] == ',' {
+			pos = next + 1
+			continue
+		}
+		token, _ := scanTokenAt(sqlText, next)
+		return token
 	}
 }
 
-func cachedDatabaseOperation(sqlText string, fallback string) string {
-	if sqlText == "" {
+func matchKnownSQLVerb(token string) (string, bool) {
+	switch {
+	case strings.EqualFold(token, "select"):
+		return "select", true
+	case strings.EqualFold(token, "insert"):
+		return "insert", true
+	case strings.EqualFold(token, "update"):
+		return "update", true
+	case strings.EqualFold(token, "delete"):
+		return "delete", true
+	case strings.EqualFold(token, "create"):
+		return "create", true
+	case strings.EqualFold(token, "drop"):
+		return "drop", true
+	case strings.EqualFold(token, "alter"):
+		return "alter", true
+	case strings.EqualFold(token, "truncate"):
+		return "truncate", true
+	case strings.EqualFold(token, "replace"):
+		return "replace", true
+	case strings.EqualFold(token, "show"):
+		return "show", true
+	case strings.EqualFold(token, "describe"):
+		return "describe", true
+	case strings.EqualFold(token, "explain"):
+		return "explain", true
+	default:
+		return "", false
+	}
+}
+
+func normalizeDatabaseOperation(sqlText string, fallback string) string {
+	token, end := scanTokenAt(sqlText, 0)
+	if token == "" {
 		return fallback
 	}
-
-	cacheKey := fallback + "\x00" + sqlText
-	if op, ok := normalizedOperationCache.Load(cacheKey); ok {
-		return op.(string)
+	if strings.EqualFold(token, "with") {
+		if mainToken := scanCTEMainToken(sqlText, end); mainToken != "" {
+			token = mainToken
+		}
 	}
-
-	op := normalizeDatabaseOperation(sqlText, fallback)
-	normalizedOperationCache.Store(cacheKey, op)
-	return op
+	if verb, ok := matchKnownSQLVerb(token); ok {
+		return verb
+	}
+	return fallback
 }
 
 // AcquireConnection measures sql.DB.Conn, including pool waiting and any new

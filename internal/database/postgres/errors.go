@@ -25,3 +25,47 @@ func databaseError(err error) *cd.Error {
 	}
 	return cd.NewError(cd.Unexpected, err.Error())
 }
+
+func isFailedTransactionError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, pq.ErrInFailedTransaction) {
+		return true
+	}
+	var driverErr *pq.Error
+	return errors.As(err, &driverErr) && driverErr.Code == "25P02"
+}
+
+func resolveTxError(latched **cd.Error, rollbackOnly *bool, rawErr error) *cd.Error {
+	if rawErr == nil {
+		return nil
+	}
+	dbErr := databaseError(rawErr)
+	*rollbackOnly = true
+	if isFailedTransactionError(rawErr) && *latched != nil {
+		return *latched
+	}
+	if *latched == nil {
+		*latched = dbErr
+	}
+	return dbErr
+}
+
+func latchRowsError(hasTx bool, rowsError, txAbortErr **cd.Error, rollbackOnly *bool, rawErr error) {
+	if rawErr == nil {
+		return
+	}
+	if hasTx {
+		*rowsError = resolveTxError(txAbortErr, rollbackOnly, rawErr)
+		return
+	}
+	*rowsError = databaseError(rawErr)
+}
+
+func rollbackOnlyError(released bool, txAbortErr *cd.Error) *cd.Error {
+	if !released && txAbortErr != nil {
+		return txAbortErr
+	}
+	return cd.NewError(cd.InvalidOperation, "executor is unavailable or transaction is rollback-only")
+}

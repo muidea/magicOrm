@@ -24,6 +24,7 @@ type resultItems []any
 type resultItemsList []resultItems
 
 const relationMissWarnWindow = time.Minute
+const relationMissWarnMaxEntries = 4096
 const topLevelQueryProfileThreshold = time.Second
 
 var relationMissWarnTracker = struct {
@@ -417,6 +418,16 @@ func shouldWarnRelationMissGlobal(pkgKey string, id any) bool {
 	lastWarnAt, ok := relationMissWarnTracker.lastWarnAt[cacheKey]
 	if ok && now.Sub(lastWarnAt) < relationMissWarnWindow {
 		return false
+	}
+	if !ok && len(relationMissWarnTracker.lastWarnAt) >= relationMissWarnMaxEntries {
+		for k, ts := range relationMissWarnTracker.lastWarnAt {
+			if now.Sub(ts) >= relationMissWarnWindow {
+				delete(relationMissWarnTracker.lastWarnAt, k)
+			}
+		}
+		if len(relationMissWarnTracker.lastWarnAt) >= relationMissWarnMaxEntries {
+			clear(relationMissWarnTracker.lastWarnAt)
+		}
 	}
 
 	relationMissWarnTracker.lastWarnAt[cacheKey] = now

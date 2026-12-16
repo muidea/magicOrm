@@ -32,6 +32,7 @@ func (s *ConnExecutor) BeginReadOnlyTransaction() (err *cd.Error) {
 	}
 	s.dbTx = tx
 	s.dbTxCount = 1
+	s.txAbortErr = nil
 	return nil
 }
 
@@ -59,5 +60,6 @@ func (s *HostExecutor) BeginReadOnlyTransaction() (err *cd.Error) {
 	}
 	s.dbTx = tx
 	s.dbTxCount = 1
+	s.txAbortErr = nil
 	return nil
 }

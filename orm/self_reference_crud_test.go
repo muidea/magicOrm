@@ -69,12 +69,20 @@ func TestSingleSelfReferenceWritesOnlyHostAndLinks(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				executor := &fakeExecutor{insertIDs: []any{int64(41)}, responses: []fakeQueryResponse{{
-					match: func(sql string, args []any) bool {
-						return strings.Contains(sql, relationTable) && reflect.DeepEqual(args, []any{int64(1)})
+				executor := &fakeExecutor{insertIDs: []any{int64(41)}, responses: []fakeQueryResponse{
+					{
+						match: func(sql string, args []any) bool {
+							return strings.Contains(sql, relationTable) && reflect.DeepEqual(args, []any{int64(1)})
+						},
+						rows: [][]any{{int64(9)}},
 					},
-					rows: [][]any{{int64(9)}},
-				}}}
+					{
+						match: func(sql string, args []any) bool {
+							return !strings.Contains(sql, relationTable) && len(args) == 1 && reflect.DeepEqual(args, []any{int64(1)})
+						},
+						rows: [][]any{},
+					},
+				}}
 				handler := &impl{context: context.Background(), executor: executor, modelProvider: p, modelCodec: c, validationMgr: newDefaultValidationManager()}
 				switch operation {
 				case "insert-root", "insert-null", "insert-reference":

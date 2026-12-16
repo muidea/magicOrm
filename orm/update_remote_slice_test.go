@@ -60,16 +60,6 @@ func TestUpdateRunnerRemoteSliceRelation(t *testing.T) {
 		return parentObj
 	}
 
-	parentStoredResponse := fakeQueryResponse{
-		match: func(sql string, args []any) bool {
-			return strings.Contains(sql, "tenant_Parent") &&
-				!strings.Contains(sql, "tenant_ParentChildren") &&
-				!strings.Contains(sql, "tenant_ParentStatus") &&
-				len(args) == 1 && reflect.DeepEqual(args, []any{int64(1)})
-		},
-		rows: [][]any{{int64(1), "parent-1"}},
-	}
-
 	t.Run("replaces existing slice links by deleting removed and inserting added", func(t *testing.T) {
 		parentObj := buildParentModel(true, 2, 3)
 		if !models.IsAssignedField(parentObj.GetField("children")) {
@@ -80,20 +70,16 @@ func TestUpdateRunnerRemoteSliceRelation(t *testing.T) {
 				{
 					match: func(sql string, args []any) bool {
 						return strings.Contains(sql, "tenant_ParentChildren") &&
+							strings.Contains(sql, `SELECT "right"`) &&
 							len(args) == 1 && reflect.DeepEqual(args, []any{int64(1)})
 					},
 					rows: [][]any{{int64(1)}, {int64(2)}},
 				},
-				parentStoredResponse,
 				{
 					match: func(sql string, args []any) bool {
-						return strings.Contains(sql, "tenant_ParentStatus")
-					},
-					rows: [][]any{},
-				},
-				{
-					match: func(sql string, args []any) bool {
-						return strings.Contains(sql, "tenant_ParentChildren")
+						return strings.Contains(sql, "tenant_Parent") &&
+							!strings.Contains(sql, "tenant_ParentChildren") &&
+							!strings.Contains(sql, "tenant_ParentStatus")
 					},
 					rows: [][]any{},
 				},
@@ -133,20 +119,16 @@ func TestUpdateRunnerRemoteSliceRelation(t *testing.T) {
 				{
 					match: func(sql string, args []any) bool {
 						return strings.Contains(sql, "tenant_ParentChildren") &&
+							strings.Contains(sql, `SELECT "right"`) &&
 							len(args) == 1 && reflect.DeepEqual(args, []any{int64(1)})
 					},
 					rows: [][]any{{int64(2)}, {int64(3)}},
 				},
-				parentStoredResponse,
 				{
 					match: func(sql string, args []any) bool {
-						return strings.Contains(sql, "tenant_ParentStatus")
-					},
-					rows: [][]any{},
-				},
-				{
-					match: func(sql string, args []any) bool {
-						return strings.Contains(sql, "tenant_ParentChildren")
+						return strings.Contains(sql, "tenant_Parent") &&
+							!strings.Contains(sql, "tenant_ParentChildren") &&
+							!strings.Contains(sql, "tenant_ParentStatus")
 					},
 					rows: [][]any{},
 				},
@@ -187,7 +169,14 @@ func TestUpdateRunnerRemoteSliceRelation(t *testing.T) {
 		}
 		executor := &fakeExecutor{
 			responses: []fakeQueryResponse{
-				parentStoredResponse,
+				{
+					match: func(sql string, args []any) bool {
+						return strings.Contains(sql, "tenant_Parent") &&
+							!strings.Contains(sql, "tenant_ParentChildren") &&
+							!strings.Contains(sql, "tenant_ParentStatus")
+					},
+					rows: [][]any{},
+				},
 			},
 		}
 

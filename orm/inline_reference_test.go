@@ -167,7 +167,15 @@ func TestInlineReferenceWriteRunnersNeverWriteLinks(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				executor := &fakeExecutor{insertIDs: []any{int64(41)}}
+				executor := &fakeExecutor{
+					insertIDs: []any{int64(41)},
+					responses: []fakeQueryResponse{{
+						match: func(sql string, args []any) bool {
+							return strings.Contains(sql, "inline_InlineReferenceSample")
+						},
+						rows: [][]any{},
+					}},
+				}
 				handler := &impl{context: context.Background(), executor: executor, modelProvider: p, modelCodec: codec.New(p, "inline"), validationMgr: newDefaultValidationManager()}
 				var err error
 				switch operation {

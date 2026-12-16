@@ -221,7 +221,10 @@ func (s *updateRunner) Update() (ret models.Model, err *cd.Error) {
 	if len(readOnlyFieldNames) > 0 {
 		storedModel, err = s.queryStoredModelForReadOnlyFields(s.vModel)
 		if err != nil {
-			slog.Warn("updateRunner prequery readonly fields failed", "pkgKey", s.vModel.GetPkgKey(), "error", err.Error())
+			if err.Code != cd.NotFound {
+				return
+			}
+			slog.Warn("updateRunner prequery readonly fields missing", "pkgKey", s.vModel.GetPkgKey(), "error", err.Error())
 			err = nil
 		}
 	}
@@ -256,8 +259,11 @@ func (s *updateRunner) Update() (ret models.Model, err *cd.Error) {
 	if err == nil {
 		return
 	}
+	if err.Code != cd.NotFound {
+		return nil, err
+	}
 
-	slog.Warn("updateRunner query stored response failed, fallback to projected working model", "pkgKey", s.vModel.GetPkgKey(), "error", err.Error())
+	slog.Warn("updateRunner query stored response missing, fallback to projected working model", "pkgKey", s.vModel.GetPkgKey(), "error", err.Error())
 	ret, err = projectWriteResponseModel(s.vModel, s.modelProvider)
 	return
 }

@@ -518,6 +518,12 @@ func TestUpdateRunnerVMIRemoteReferenceDiff(t *testing.T) {
 				},
 				rows: [][]any{{int64(9)}},
 			},
+			{
+				match: func(sql string, args []any) bool {
+					return strings.Contains(sql, "tenant_Product") && !strings.Contains(sql, "tenant_ProductStatus3Status")
+				},
+				rows: [][]any{},
+			},
 		},
 		insertIDs: []any{int64(5001)},
 	}
@@ -556,7 +562,16 @@ func TestUpdateSkipsTransactionForBasicFieldOnlyUpdate(t *testing.T) {
 	registerVMIQueryModels(t, remoteProvider)
 
 	productModel := buildProductBasicUpdateModel(t, remoteProvider)
-	executor := &fakeExecutor{}
+	executor := &fakeExecutor{
+		responses: []fakeQueryResponse{
+			{
+				match: func(sql string, args []any) bool {
+					return strings.Contains(sql, "tenant_Product") && !strings.Contains(sql, "tenant_ProductStatus3Status")
+				},
+				rows: [][]any{},
+			},
+		},
+	}
 	ormImpl := &impl{
 		context:       context.Background(),
 		executor:      executor,
@@ -592,6 +607,12 @@ func TestUpdateKeepsTransactionForRelationUpdate(t *testing.T) {
 					return strings.Contains(sql, "tenant_ProductStatus3Status") && reflect.DeepEqual(args, []any{int64(1001)})
 				},
 				rows: [][]any{{int64(9)}},
+			},
+			{
+				match: func(sql string, args []any) bool {
+					return strings.Contains(sql, "tenant_Product") && !strings.Contains(sql, "tenant_ProductStatus3Status")
+				},
+				rows: [][]any{},
 			},
 		},
 		insertIDs: []any{int64(5001)},
@@ -652,6 +673,12 @@ func TestUpdateRunnerVMIRemoteNilReferenceClearsRelation(t *testing.T) {
 				},
 				rows: [][]any{{int64(9)}},
 			},
+			{
+				match: func(sql string, args []any) bool {
+					return strings.Contains(sql, "tenant_Product") && !strings.Contains(sql, "tenant_ProductStatus3Status")
+				},
+				rows: [][]any{},
+			},
 		},
 	}
 	updateRunner := newUpdateRunner(context.Background(), productModel, executor, remoteProvider, codec.New(remoteProvider, "tenant"))
@@ -703,7 +730,16 @@ func TestUpdateRunnerVMIRemoteReadOnlyReferenceIgnored(t *testing.T) {
 	}
 
 	shelfModel := buildShelfReadOnlyWarehouseUpdateModel(t, remoteProvider)
-	executor := &fakeExecutor{}
+	executor := &fakeExecutor{
+		responses: []fakeQueryResponse{
+			{
+				match: func(sql string, args []any) bool {
+					return strings.Contains(sql, "tenant_Shelf") && !strings.Contains(sql, "tenant_ShelfWarehouse3Warehouse")
+				},
+				rows: [][]any{},
+			},
+		},
+	}
 	updateRunner := newUpdateRunner(context.Background(), shelfModel, executor, remoteProvider, codec.New(remoteProvider, "tenant"))
 
 	updatedModel, err := updateRunner.Update()

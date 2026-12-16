@@ -113,3 +113,44 @@ func TestQueryRunnerShouldWarnRelationMissOncePerRelation(t *testing.T) {
 		t.Fatal("different relation model should emit warning")
 	}
 }
+
+func TestShouldWarnRelationMissGlobalBoundsSizeAndEvictsExpired(t *testing.T) {
+	relationMissWarnTracker.Lock()
+	origWarns := relationMissWarnTracker.lastWarnAt
+	relationMissWarnTracker.lastWarnAt = map[string]time.Time{}
+	expiredAt := time.Now().Add(-2 * relationMissWarnWindow)
+	for i := 0; i < relationMissWarnMaxEntries; i++ {
+		relationMissWarnTracker.lastWarnAt[fmt.Sprintf("expired:%d", i)] = expiredAt
+	}
+	relationMissWarnTracker.Unlock()
+	defer func() {
+		relationMissWarnTracker.Lock()
+		relationMissWarnTracker.lastWarnAt = origWarns
+		relationMissWarnTracker.Unlock()
+	}()
+
+	if !shouldWarnRelationMissGlobal("/vmi/product", int64(999)) {
+		t.Fatal("expected fresh miss to warn after sweeping expired entries")
+	}
+	relationMissWarnTracker.Lock()
+	afterExpiredSweep := len(relationMissWarnTracker.lastWarnAt)
+	relationMissWarnTracker.lastWarnAt = map[string]time.Time{}
+	activeAt := time.Now()
+	for i := 0; i < relationMissWarnMaxEntries; i++ {
+		relationMissWarnTracker.lastWarnAt[fmt.Sprintf("active:%d", i)] = activeAt
+	}
+	relationMissWarnTracker.Unlock()
+	if afterExpiredSweep != 1 {
+		t.Fatalf("expected expired entries swept to 1 remaining entry, got %d", afterExpiredSweep)
+	}
+
+	if !shouldWarnRelationMissGlobal("/vmi/product", int64(1000)) {
+		t.Fatal("expected fresh miss to clear full active map and warn")
+	}
+	relationMissWarnTracker.Lock()
+	afterFullReset := len(relationMissWarnTracker.lastWarnAt)
+	relationMissWarnTracker.Unlock()
+	if afterFullReset != 1 {
+		t.Fatalf("expected full active map cleared to 1 entry, got %d", afterFullReset)
+	}
+}
