@@ -42,3 +42,18 @@ func TestAverageDurationSeconds(t *testing.T) {
 		300 * time.Millisecond,
 	}), 0.001)
 }
+
+func TestRecordDurationSampleZeroAllocAtCap(t *testing.T) {
+	store := map[string][]time.Duration{
+		"op": make([]time.Duration, 0, 8),
+	}
+	for i := 0; i < 8; i++ {
+		RecordDurationSample(store, nil, 0, 8, "op", time.Duration(i)*time.Millisecond)
+	}
+	allocs := testing.AllocsPerRun(100, func() {
+		RecordDurationSample(store, nil, 0, 8, "op", 10*time.Millisecond)
+	})
+	assert.Equal(t, float64(0), allocs)
+	assert.Len(t, store["op"], 8)
+	assert.Equal(t, 10*time.Millisecond, store["op"][7])
+}

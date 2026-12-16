@@ -97,9 +97,10 @@ func RecordDurationSample(
 
 	durations := store[key]
 	if len(durations) >= maxSamples {
-		newDurations := make([]time.Duration, maxSamples-1, maxSamples)
-		copy(newDurations, durations[1:])
-		durations = newDurations
+		// Shift the backing array in place so steady-state recording performs zero heap allocations.
+		offset := len(durations) - maxSamples + 1
+		copy(durations, durations[offset:])
+		durations = durations[:maxSamples-1]
 	}
 	store[key] = append(durations, duration)
 }

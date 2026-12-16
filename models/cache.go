@@ -1,8 +1,6 @@
 package models
 
-import (
-	"github.com/muidea/magicCommon/foundation/cache"
-)
+import "sync"
 
 // Cache Model Cache
 type Cache interface {
@@ -16,27 +14,47 @@ type Cache interface {
 }
 
 type impl struct {
-	kvCache cache.KVCacheGeneric[string, Model]
+	mu     sync.RWMutex
+	models map[string]Model
 }
 
 // NewCache new modelInfo cache
 func NewCache() Cache {
-	return &impl{kvCache: cache.NewGenericKVCache[string, Model](nil)}
+	return &impl{models: make(map[string]Model)}
 }
 
 func (s *impl) Reset() {
-	s.kvCache.ClearAll()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	clear(s.models)
 }
 
 func (s *impl) Put(name string, vModel Model) {
-	s.kvCache.Put(name, vModel, cache.ForeverAgeValue)
+	if name == "" || vModel == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.models == nil {
+		s.models = make(map[string]Model)
+	}
+	s.models[name] = vModel
 }
 
-func (s *impl) Fetch(name string) (ret Model) {
-	ret = s.kvCache.Fetch(name)
-	return
+func (s *impl) Fetch(name string) Model {
+	if name == "" {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.models[name]
 }
 
 func (s *impl) Remove(name string) {
-	s.kvCache.Remove(name)
+	if name == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.models, name)
 }

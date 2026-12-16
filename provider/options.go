@@ -78,7 +78,7 @@ func WithDecodeValueFunc(fn func(any, models.Type) (any, *cd.Error)) Option {
 func newProvider(owner string, opts ...Option) *providerImpl {
 	p := &providerImpl{
 		owner:              owner,
-		modelCache:         models.NewCache(),
+		modelCache:         nil,
 		valueValidator:     nil,
 		getEntityTypeFunc:  nil,
 		getEntityValueFunc: nil,
@@ -91,6 +91,9 @@ func newProvider(owner string, opts ...Option) *providerImpl {
 
 	for _, opt := range opts {
 		opt(p)
+	}
+	if p.modelCache == nil {
+		p.modelCache = models.NewCache()
 	}
 
 	return p
