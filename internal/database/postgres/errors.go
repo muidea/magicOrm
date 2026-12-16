@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"database/sql"
 	"errors"
 
 	"github.com/lib/pq"
@@ -35,6 +36,10 @@ func isFailedTransactionError(err error) bool {
 	}
 	var driverErr *pq.Error
 	return errors.As(err, &driverErr) && driverErr.Code == "25P02"
+}
+
+func isNoRowsError(err error) bool {
+	return errors.Is(err, sql.ErrNoRows)
 }
 
 func resolveTxError(latched **cd.Error, rollbackOnly *bool, rawErr error) *cd.Error {

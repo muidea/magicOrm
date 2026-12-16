@@ -230,7 +230,11 @@ func scanCTEMainToken(sqlText string, pos int) string {
 			pos = next + 1
 			continue
 		}
-		token, _ := scanTokenAt(sqlText, next)
+		token, end := scanTokenAt(sqlText, next)
+		if strings.EqualFold(token, "as") {
+			pos = end
+			continue
+		}
 		return token
 	}
 }

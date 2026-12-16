@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"io"
 	"testing"
 
 	"github.com/lib/pq"
@@ -282,6 +283,172 @@ func TestTransactionAbortLatchesInitialSerializationConflict(t *testing.T) {
 			}
 			if err := executor.RollbackTransaction(); err != nil {
 				t.Fatalf("unexpected error on post-abort rollback: %v", err)
+			}
+		})
+	}
+}
+
+type unclosedRowsConflictConnector struct {
+	mode string // "close-40001", "lock-40001", "no-rows"
+}
+type unclosedRowsConflictConn struct {
+	owner *unclosedRowsConflictConnector
+}
+type unclosedRowsConflictTx struct {
+	rollbacks int
+	commits   int
+}
+type conflictCloseRows struct {
+	cols     []string
+	nextErr  error
+	closeErr error
+	returned bool
+}
+
+func (r *conflictCloseRows) Columns() []string { return r.cols }
+func (r *conflictCloseRows) Close() error      { return r.closeErr }
+func (r *conflictCloseRows) Next(dest []driver.Value) error {
+	if r.nextErr != nil {
+		return r.nextErr
+	}
+	if r.returned {
+		return io.EOF
+	}
+	r.returned = true
+	return r.closeErr
+}
+
+func (c *unclosedRowsConflictConnector) Connect(context.Context) (driver.Conn, error) {
+	return &unclosedRowsConflictConn{owner: c}, nil
+}
+func (*unclosedRowsConflictConnector) Driver() driver.Driver { return serializableDriver{} }
+func (*unclosedRowsConflictConn) Prepare(string) (driver.Stmt, error) {
+	return nil, errors.New("unexpected Prepare")
+}
+func (*unclosedRowsConflictConn) Close() error { return nil }
+func (*unclosedRowsConflictConn) Begin() (driver.Tx, error) {
+	return &unclosedRowsConflictTx{}, nil
+}
+func (*unclosedRowsConflictConn) BeginTx(context.Context, driver.TxOptions) (driver.Tx, error) {
+	return &unclosedRowsConflictTx{}, nil
+}
+func (c *unclosedRowsConflictConn) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
+	if c.owner.mode == "close-40001" {
+		return &conflictCloseRows{
+			cols:     []string{"id"},
+			closeErr: &pq.Error{Code: "40001", Message: "could not serialize access on close"},
+		}, nil
+	}
+	return &conflictCloseRows{cols: []string{"id"}, nextErr: io.EOF}, nil
+}
+func (c *unclosedRowsConflictConn) ExecContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Result, error) {
+	if c.owner.mode == "lock-40001" {
+		return nil, &pq.Error{Code: "40001", Message: "lock serialization conflict"}
+	}
+	return driver.RowsAffected(1), nil
+}
+func (tx *unclosedRowsConflictTx) Commit() error {
+	tx.commits++
+	return nil
+}
+func (tx *unclosedRowsConflictTx) Rollback() error {
+	tx.rollbacks++
+	return nil
+}
+
+func TestCommitAndLockLatchTxAbortErrors(t *testing.T) {
+	for _, kind := range []string{"host", "connection"} {
+		t.Run(kind+"/unclosed-rows-commit-latches-40001", func(t *testing.T) {
+			db := sql.OpenDB(&unclosedRowsConflictConnector{mode: "close-40001"})
+			defer db.Close()
+			var executor database.Executor = &HostExecutor{dbHandle: db, executeContetxt: context.Background()}
+			if kind == "connection" {
+				conn, err := db.Conn(context.Background())
+				if err != nil {
+					t.Fatal(err)
+				}
+				executor = &ConnExecutor{dbConnPtr: conn, executeContetxt: context.Background()}
+			}
+			defer executor.Release()
+
+			if err := executor.BeginTransaction(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := executor.Query("SELECT id FROM t", true); err != nil {
+				t.Fatal(err)
+			}
+			if err := executor.(database.TransactionLockExecutor).AcquireTransactionLock("k1"); err != nil {
+				t.Fatal(err)
+			}
+			if err := executor.CommitTransaction(); err == nil || err.Code != cd.VersionConflict {
+				t.Fatalf("expected VersionConflict from unclosed rows Finish on commit, got %v", err)
+			}
+		})
+
+		t.Run(kind+"/lock-returns-latched-abort-and-latches-40001", func(t *testing.T) {
+			db := sql.OpenDB(&abortLatchConnector{
+				queryErr: &pq.Error{Code: "40001", Message: "conflict"},
+			})
+			defer db.Close()
+			var executor database.Executor = &HostExecutor{dbHandle: db, executeContetxt: context.Background()}
+			if kind == "connection" {
+				conn, err := db.Conn(context.Background())
+				if err != nil {
+					t.Fatal(err)
+				}
+				executor = &ConnExecutor{dbConnPtr: conn, executeContetxt: context.Background()}
+			}
+			defer executor.Release()
+
+			_ = executor.BeginTransaction()
+			_, _ = executor.Query("SELECT 1", false)
+			if err := executor.(database.TransactionLockExecutor).AcquireTransactionLock("k1"); err == nil || err.Code != cd.VersionConflict {
+				t.Fatalf("expected latched VersionConflict on AcquireTransactionLock, got %v", err)
+			}
+
+			db2 := sql.OpenDB(&unclosedRowsConflictConnector{mode: "lock-40001"})
+			defer db2.Close()
+			var ex2 database.Executor = &HostExecutor{dbHandle: db2, executeContetxt: context.Background()}
+			if kind == "connection" {
+				conn, err := db2.Conn(context.Background())
+				if err != nil {
+					t.Fatal(err)
+				}
+				ex2 = &ConnExecutor{dbConnPtr: conn, executeContetxt: context.Background()}
+			}
+			defer ex2.Release()
+
+			_ = ex2.BeginTransaction()
+			if err := ex2.(database.TransactionLockExecutor).AcquireTransactionLock("k1"); err == nil || err.Code != cd.VersionConflict {
+				t.Fatalf("expected VersionConflict from lock execution, got %v", err)
+			}
+			if err := ex2.CommitTransaction(); err == nil || err.Code != cd.VersionConflict {
+				t.Fatalf("expected latched VersionConflict on commit after failed lock, got %v", err)
+			}
+		})
+
+		t.Run(kind+"/execute-insert-err-no-rows-preserves-tx", func(t *testing.T) {
+			db := sql.OpenDB(&unclosedRowsConflictConnector{mode: "no-rows"})
+			defer db.Close()
+			var executor database.Executor = &HostExecutor{dbHandle: db, executeContetxt: context.Background()}
+			if kind == "connection" {
+				conn, err := db.Conn(context.Background())
+				if err != nil {
+					t.Fatal(err)
+				}
+				executor = &ConnExecutor{dbConnPtr: conn, executeContetxt: context.Background()}
+			}
+			defer executor.Release()
+
+			if err := executor.BeginTransaction(); err != nil {
+				t.Fatal(err)
+			}
+			var id string
+			if err := executor.ExecuteInsert("INSERT INTO t(id) VALUES('a') ON CONFLICT DO NOTHING RETURNING id", &id); err == nil {
+				t.Fatal("expected error from sql.ErrNoRows")
+			}
+			if err := executor.CommitTransaction(); err != nil {
+				t.Fatalf("expected CommitTransaction to succeed after ErrNoRows, got %v", err)
 			}
 		})
 	}

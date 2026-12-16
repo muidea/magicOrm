@@ -264,9 +264,9 @@ func (s *ConnExecutor) CommitTransaction() (err *cd.Error) {
 		}
 		return nil
 	}
+	s.Finish()
 	tx, rollback, abortErr := s.dbTx, s.dbRollbackOnly, s.txAbortErr
 	s.dbTx, s.dbRollbackOnly, s.txAbortErr = nil, false, nil
-	s.Finish()
 	if rollback {
 		if rollbackErr := tx.Rollback(); rollbackErr != nil && rollbackErr != sql.ErrTxDone {
 			return databaseError(rollbackErr)
@@ -277,9 +277,6 @@ func (s *ConnExecutor) CommitTransaction() (err *cd.Error) {
 		return cd.NewError(cd.InvalidOperation, "rollback-only transaction was rolled back")
 	}
 	if commitErr := tx.Commit(); commitErr != nil {
-		if abortErr != nil && isFailedTransactionError(commitErr) {
-			return abortErr
-		}
 		return databaseError(commitErr)
 	}
 	return nil
@@ -311,7 +308,12 @@ func (s *ConnExecutor) RollbackTransaction() (err *cd.Error) {
 }
 
 func (s *ConnExecutor) Query(sql string, needCols bool, args ...any) (ret []string, err *cd.Error) {
-	if s.released || s.dbRollbackOnly {
+	if s.released {
+		err = rollbackOnlyError(s.released, s.txAbortErr)
+		return
+	}
+	s.Finish()
+	if s.dbRollbackOnly {
 		err = rollbackOnlyError(s.released, s.txAbortErr)
 		return
 	}
@@ -336,10 +338,6 @@ func (s *ConnExecutor) Query(sql string, needCols bool, args ...any) (ret []stri
 		if s.dbConnPtr == nil {
 			panic("dbHandle is nil")
 		}
-		if s.rowsHandle != nil {
-			_ = s.rowsHandle.Close()
-			s.rowsHandle = nil
-		}
 
 		rows, rowErr := s.dbConnPtr.QueryContext(s.executeContetxt, sql, args...)
 		if rowErr != nil {
@@ -359,11 +357,6 @@ func (s *ConnExecutor) Query(sql string, needCols bool, args ...any) (ret []stri
 		}
 		s.rowsHandle = rows
 	} else {
-		if s.rowsHandle != nil {
-			_ = s.rowsHandle.Close()
-			s.rowsHandle = nil
-		}
-
 		rows, rowErr := s.dbTx.Query(sql, args...)
 		if rowErr != nil {
 			err = resolveTxError(&s.txAbortErr, &s.dbRollbackOnly, rowErr)
@@ -429,7 +422,12 @@ func (s *ConnExecutor) GetField(value ...any) (err *cd.Error) {
 }
 
 func (s *ConnExecutor) Execute(sql string, args ...any) (rowsAffected int64, err *cd.Error) {
-	if s.released || s.dbRollbackOnly {
+	if s.released {
+		err = rollbackOnlyError(s.released, s.txAbortErr)
+		return
+	}
+	s.Finish()
+	if s.dbRollbackOnly {
 		err = rollbackOnlyError(s.released, s.txAbortErr)
 		return
 	}
@@ -447,11 +445,6 @@ func (s *ConnExecutor) Execute(sql string, args ...any) (rowsAffected int64, err
 			slog.Info("Execute ok", "execute_time", startTime.Local().String(), "elapse", elapse, "sql", sql)
 		}
 	}()
-
-	if s.rowsHandle != nil {
-		_ = s.rowsHandle.Close()
-	}
-	s.rowsHandle = nil
 
 	if s.dbTx == nil {
 		if s.dbConnPtr == nil {
@@ -481,7 +474,12 @@ func (s *ConnExecutor) Execute(sql string, args ...any) (rowsAffected int64, err
 }
 
 func (s *ConnExecutor) ExecuteInsert(sql string, pkValOut any, args ...any) (err *cd.Error) {
-	if s.released || s.dbRollbackOnly {
+	if s.released {
+		err = rollbackOnlyError(s.released, s.txAbortErr)
+		return
+	}
+	s.Finish()
+	if s.dbRollbackOnly {
 		err = rollbackOnlyError(s.released, s.txAbortErr)
 		return
 	}
@@ -499,11 +497,6 @@ func (s *ConnExecutor) ExecuteInsert(sql string, pkValOut any, args ...any) (err
 			slog.Info("ExecuteInsert ok", "execute_time", startTime.Local().String(), "elapse", elapse, "sql", sql)
 		}
 	}()
-
-	if s.rowsHandle != nil {
-		_ = s.rowsHandle.Close()
-	}
-	s.rowsHandle = nil
 
 	if s.dbTx == nil {
 		if s.dbConnPtr == nil {
@@ -534,7 +527,11 @@ func (s *ConnExecutor) ExecuteInsert(sql string, pkValOut any, args ...any) (err
 	}
 
 	if rErr := rowPtr.Scan(pkValOut); rErr != nil {
-		err = resolveTxError(&s.txAbortErr, &s.dbRollbackOnly, rErr)
+		if isNoRowsError(rErr) {
+			err = databaseError(rErr)
+		} else {
+			err = resolveTxError(&s.txAbortErr, &s.dbRollbackOnly, rErr)
+		}
 		slog.Error("ExecuteInsert failed", "value", "rowPtr.Scan", "error", rErr.Error())
 		return
 	}
@@ -648,9 +645,9 @@ func (s *HostExecutor) CommitTransaction() (err *cd.Error) {
 		}
 		return nil
 	}
+	s.Finish()
 	tx, rollback, abortErr := s.dbTx, s.dbRollbackOnly, s.txAbortErr
 	s.dbTx, s.dbRollbackOnly, s.txAbortErr = nil, false, nil
-	s.Finish()
 	if rollback {
 		if rollbackErr := tx.Rollback(); rollbackErr != nil && rollbackErr != sql.ErrTxDone {
 			return databaseError(rollbackErr)
@@ -661,9 +658,6 @@ func (s *HostExecutor) CommitTransaction() (err *cd.Error) {
 		return cd.NewError(cd.InvalidOperation, "rollback-only transaction was rolled back")
 	}
 	if commitErr := tx.Commit(); commitErr != nil {
-		if abortErr != nil && isFailedTransactionError(commitErr) {
-			return abortErr
-		}
 		return databaseError(commitErr)
 	}
 	return nil
@@ -695,7 +689,12 @@ func (s *HostExecutor) RollbackTransaction() (err *cd.Error) {
 }
 
 func (s *HostExecutor) Query(sql string, needCols bool, args ...any) (ret []string, err *cd.Error) {
-	if s.released || s.dbRollbackOnly {
+	if s.released {
+		err = rollbackOnlyError(s.released, s.txAbortErr)
+		return
+	}
+	s.Finish()
+	if s.dbRollbackOnly {
 		err = rollbackOnlyError(s.released, s.txAbortErr)
 		return
 	}
@@ -719,10 +718,6 @@ func (s *HostExecutor) Query(sql string, needCols bool, args ...any) (ret []stri
 	if s.dbTx == nil {
 		if s.dbHandle == nil {
 			panic("dbHandle is nil")
-		}
-		if s.rowsHandle != nil {
-			_ = s.rowsHandle.Close()
-			s.rowsHandle = nil
 		}
 
 		if s.executeContetxt != nil {
@@ -763,11 +758,6 @@ func (s *HostExecutor) Query(sql string, needCols bool, args ...any) (ret []stri
 		}
 		s.rowsHandle = rows
 	} else {
-		if s.rowsHandle != nil {
-			_ = s.rowsHandle.Close()
-			s.rowsHandle = nil
-		}
-
 		rows, rowErr := s.dbTx.Query(sql, args...)
 		if rowErr != nil {
 			err = resolveTxError(&s.txAbortErr, &s.dbRollbackOnly, rowErr)
@@ -833,7 +823,12 @@ func (s *HostExecutor) GetField(value ...any) (err *cd.Error) {
 }
 
 func (s *HostExecutor) Execute(sql string, args ...any) (rowsAffected int64, err *cd.Error) {
-	if s.released || s.dbRollbackOnly {
+	if s.released {
+		err = rollbackOnlyError(s.released, s.txAbortErr)
+		return
+	}
+	s.Finish()
+	if s.dbRollbackOnly {
 		err = rollbackOnlyError(s.released, s.txAbortErr)
 		return
 	}
@@ -851,11 +846,6 @@ func (s *HostExecutor) Execute(sql string, args ...any) (rowsAffected int64, err
 			slog.Info("Execute ok", "execute_time", startTime.Local().String(), "elapse", elapse, "sql", sql)
 		}
 	}()
-
-	if s.rowsHandle != nil {
-		_ = s.rowsHandle.Close()
-	}
-	s.rowsHandle = nil
 
 	if s.dbTx == nil {
 		if s.dbHandle == nil {
@@ -895,7 +885,12 @@ func (s *HostExecutor) Execute(sql string, args ...any) (rowsAffected int64, err
 }
 
 func (s *HostExecutor) ExecuteInsert(sql string, pkValOut any, args ...any) (err *cd.Error) {
-	if s.released || s.dbRollbackOnly {
+	if s.released {
+		err = rollbackOnlyError(s.released, s.txAbortErr)
+		return
+	}
+	s.Finish()
+	if s.dbRollbackOnly {
 		err = rollbackOnlyError(s.released, s.txAbortErr)
 		return
 	}
@@ -913,11 +908,6 @@ func (s *HostExecutor) ExecuteInsert(sql string, pkValOut any, args ...any) (err
 			slog.Info("ExecuteInsert ok", "execute_time", startTime.Local().String(), "elapse", elapse, "sql", sql)
 		}
 	}()
-
-	if s.rowsHandle != nil {
-		_ = s.rowsHandle.Close()
-	}
-	s.rowsHandle = nil
 
 	if s.dbTx == nil {
 		if s.dbHandle == nil {
@@ -962,7 +952,11 @@ func (s *HostExecutor) ExecuteInsert(sql string, pkValOut any, args ...any) (err
 	}
 
 	if rErr := rowPtr.Scan(pkValOut); rErr != nil {
-		err = resolveTxError(&s.txAbortErr, &s.dbRollbackOnly, rErr)
+		if isNoRowsError(rErr) {
+			err = databaseError(rErr)
+		} else {
+			err = resolveTxError(&s.txAbortErr, &s.dbRollbackOnly, rErr)
+		}
 		slog.Error("ExecuteInsert failed", "value", "rowPtr.Scan", "error", rErr.Error())
 		return
 	}

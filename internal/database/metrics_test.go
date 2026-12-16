@@ -89,6 +89,8 @@ func TestNormalizeDatabaseOperation(t *testing.T) {
 		{name: "mixed case update", sqlText: "UpDaTe users SET name = $1", fallback: "execute", want: "update"},
 		{name: "uppercase ddl", sqlText: "ALTER TABLE users ADD COLUMN age INT", fallback: "execute", want: "alter"},
 		{name: "cte select", sqlText: "WITH cte AS (SELECT 1) SELECT * FROM users", fallback: "query", want: "select"},
+		{name: "cte column list select", sqlText: "WITH cte(a, b) AS (SELECT 1, 2) SELECT * FROM cte", fallback: "query", want: "select"},
+		{name: "cte column list materialized insert", sqlText: "WITH RECURSIVE c1(a) AS MATERIALIZED (SELECT 1), c2(b) AS NOT MATERIALIZED (SELECT 2) INSERT INTO t SELECT * FROM c2", fallback: "execute", want: "insert"},
 		{name: "cte update", sqlText: "  with cte as (select 1) DELETE FROM users", fallback: "execute", want: "delete"},
 		{name: "unknown statement", sqlText: "VACUUM users", fallback: "execute", want: "execute"},
 	}

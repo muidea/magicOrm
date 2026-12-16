@@ -15,11 +15,18 @@ func advisoryLockID(key string) int64 {
 	return int64(binary.BigEndian.Uint64(sum[:8]))
 }
 
-func acquirePostgresTransactionLock(ctx context.Context, tx *sql.Tx, released, rollbackOnly bool, key string) *cd.Error {
+func acquirePostgresTransactionLock(ctx context.Context, tx *sql.Tx, released bool, txAbortErr **cd.Error, rollbackOnly *bool, key string) *cd.Error {
 	if strings.TrimSpace(key) == "" {
 		return cd.NewError(cd.IllegalParam, "transaction lock key must not be empty")
 	}
-	if released || rollbackOnly || tx == nil {
+	if released || (rollbackOnly != nil && *rollbackOnly) {
+		var latched *cd.Error
+		if txAbortErr != nil {
+			latched = *txAbortErr
+		}
+		return rollbackOnlyError(released, latched)
+	}
+	if tx == nil {
 		return cd.NewError(cd.InvalidOperation, "transaction lock requires an active transaction")
 	}
 	if ctx == nil {
@@ -29,15 +36,15 @@ func acquirePostgresTransactionLock(ctx context.Context, tx *sql.Tx, released, r
 		return cd.NewError(cd.InvalidOperation, "transaction lock was canceled")
 	}
 	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", advisoryLockID(key)); err != nil {
-		return databaseError(err)
+		return resolveTxError(txAbortErr, rollbackOnly, err)
 	}
 	return nil
 }
 
 func (s *ConnExecutor) AcquireTransactionLock(key string) *cd.Error {
-	return acquirePostgresTransactionLock(s.executeContetxt, s.dbTx, s.released, s.dbRollbackOnly, key)
+	return acquirePostgresTransactionLock(s.executeContetxt, s.dbTx, s.released, &s.txAbortErr, &s.dbRollbackOnly, key)
 }
 
 func (s *HostExecutor) AcquireTransactionLock(key string) *cd.Error {
-	return acquirePostgresTransactionLock(s.executeContetxt, s.dbTx, s.released, s.dbRollbackOnly, key)
+	return acquirePostgresTransactionLock(s.executeContetxt, s.dbTx, s.released, &s.txAbortErr, &s.dbRollbackOnly, key)
 }
