@@ -70,7 +70,7 @@ func TestUpdateRunnerRemoteSliceRelation(t *testing.T) {
 				{
 					match: func(sql string, args []any) bool {
 						return strings.Contains(sql, "tenant_ParentChildren") &&
-							strings.Contains(sql, `SELECT "right"`) &&
+							(strings.Contains(sql, `SELECT "right"`) || strings.Contains(sql, "SELECT `right`")) &&
 							len(args) == 1 && reflect.DeepEqual(args, []any{int64(1)})
 					},
 					rows: [][]any{{int64(1)}, {int64(2)}},
@@ -119,7 +119,7 @@ func TestUpdateRunnerRemoteSliceRelation(t *testing.T) {
 				{
 					match: func(sql string, args []any) bool {
 						return strings.Contains(sql, "tenant_ParentChildren") &&
-							strings.Contains(sql, `SELECT "right"`) &&
+							(strings.Contains(sql, `SELECT "right"`) || strings.Contains(sql, "SELECT `right`")) &&
 							len(args) == 1 && reflect.DeepEqual(args, []any{int64(1)})
 					},
 					rows: [][]any{{int64(2)}, {int64(3)}},
