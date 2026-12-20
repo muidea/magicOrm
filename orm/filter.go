@@ -51,7 +51,7 @@ func (s *impl) BatchQuery(filter models.Filter) (ret []models.Model, err *cd.Err
 	queryVal, queryErr := vQueryRunner.Query(filter)
 	if queryErr != nil {
 		err = queryErr
-		slog.Error("BatchQuery queryRunner.Query failed", "error", err.Error())
+		logOrmError(err, "BatchQuery queryRunner.Query failed", "error", err.Error())
 		return
 	}
 

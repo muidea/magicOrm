@@ -10,6 +10,14 @@ import (
 	"github.com/muidea/magicOrm/provider"
 )
 
+func logOrmError(err *cd.Error, msg string, args ...any) {
+	if err != nil && err.Code == cd.VersionConflict {
+		slog.Debug(msg, args...)
+		return
+	}
+	slog.Error(msg, args...)
+}
+
 func shouldUseImplicitQueryCondition(field models.Field) bool {
 	if field == nil || models.IsPrimaryField(field) || !models.IsAssignedField(field) {
 		return false

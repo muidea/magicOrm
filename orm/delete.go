@@ -47,7 +47,7 @@ func (s *deleteRunner) deleteHost(vModel models.Model) (err *cd.Error) {
 
 	_, err = s.executor.Execute(deleteResult.SQL(), deleteResult.Args()...)
 	if err != nil {
-		slog.Error("deleteRunner deleteHost Execute failed", "error", err.Error())
+		logOrmError(err, "deleteRunner deleteHost Execute failed", "error", err.Error())
 	}
 	return
 }
@@ -67,34 +67,34 @@ func (s *deleteRunner) deleteRelation(vModel models.Model, vField models.Field, 
 		fieldErr := s.queryRelation(vModel, vField, maxDeepLevel-1)
 		if fieldErr != nil {
 			err = fieldErr
-			slog.Error("deleteRunner failed", "error", err.Error())
+			logOrmError(err, "deleteRunner failed", "error", err.Error())
 			return
 		}
 
 		if models.IsStructType(vType.GetValue()) {
 			err = s.deleteRelationSingleStructInner(vField, deepLevel)
 			if err != nil {
-				slog.Error("deleteRunner failed", "error", err.Error())
+				logOrmError(err, "deleteRunner failed", "error", err.Error())
 				return
 			}
 		} else if models.IsSliceType(vType.GetValue()) {
 			err = s.deleteRelationSliceStructInner(vField, deepLevel)
 			if err != nil {
-				slog.Error("deleteRunner failed", "error", err.Error())
+				logOrmError(err, "deleteRunner failed", "error", err.Error())
 				return
 			}
 		}
 
 		_, err = s.executor.Execute(hostResult.SQL(), hostResult.Args()...)
 		if err != nil {
-			slog.Error("deleteRunner failed", "error", err.Error())
+			logOrmError(err, "deleteRunner failed", "error", err.Error())
 			return
 		}
 	}
 
 	_, err = s.executor.Execute(relationResult.SQL(), relationResult.Args()...)
 	if err != nil {
-		slog.Error("deleteRunner failed", "error", err.Error())
+		logOrmError(err, "deleteRunner failed", "error", err.Error())
 	}
 	return
 }
@@ -117,7 +117,7 @@ func (s *deleteRunner) deleteRelationSingleStructInner(vField models.Field, deep
 	rRunner := newDeleteRunner(s.context, rModel, s.executor, s.modelProvider, s.modelCodec, deepLevel+1)
 	err = rRunner.Delete()
 	if err != nil {
-		slog.Error("deleteRunner failed", "error", err.Error())
+		logOrmError(err, "deleteRunner failed", "error", err.Error())
 		return
 	}
 
@@ -143,7 +143,7 @@ func (s *deleteRunner) deleteRelationSliceStructInner(vField models.Field, deepL
 		rRunner := newDeleteRunner(s.context, rModel, s.executor, s.modelProvider, s.modelCodec, deepLevel+1)
 		err = rRunner.Delete()
 		if err != nil {
-			slog.Error("deleteRunner failed", "error", err.Error())
+			logOrmError(err, "deleteRunner failed", "error", err.Error())
 			return
 		}
 	}
@@ -158,7 +158,7 @@ func (s *deleteRunner) Delete() (err *cd.Error) {
 
 	err = s.deleteHost(s.vModel)
 	if err != nil {
-		slog.Error("deleteRunner failed", "error", err.Error())
+		logOrmError(err, "deleteRunner failed", "error", err.Error())
 		return
 	}
 
@@ -169,7 +169,7 @@ func (s *deleteRunner) Delete() (err *cd.Error) {
 
 		err = s.deleteRelation(s.vModel, field, 0)
 		if err != nil {
-			slog.Error("deleteRunner failed", "error", err.Error())
+			logOrmError(err, "deleteRunner failed", "error", err.Error())
 			return
 		}
 	}
@@ -221,7 +221,7 @@ func (s *impl) Delete(vModel models.Model) (ret models.Model, err *cd.Error) {
 	deleteRunner := newDeleteRunner(s.context, vModel, s.executor, s.modelProvider, s.modelCodec, 0)
 	err = deleteRunner.Delete()
 	if err != nil {
-		slog.Error("Delete deleteRunner.Delete failed", "pkgKey", vModel.GetPkgKey(), "error", err.Error())
+		logOrmError(err, "Delete deleteRunner.Delete failed", "pkgKey", vModel.GetPkgKey(), "error", err.Error())
 		return
 	}
 

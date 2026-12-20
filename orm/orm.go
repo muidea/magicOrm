@@ -303,7 +303,7 @@ func (s *impl) BeginTransaction() (err *cd.Error) {
 	if s.executor != nil {
 		err = s.executor.BeginTransaction()
 		if err != nil {
-			slog.Error("BeginTransaction failed", "error", err.Error())
+			logOrmError(err, "BeginTransaction failed", "error", err.Error())
 		}
 	}
 
@@ -324,7 +324,7 @@ func (s *impl) CommitTransaction() (err *cd.Error) {
 	if s.executor != nil {
 		err = s.executor.CommitTransaction()
 		if err != nil {
-			slog.Error("CommitTransaction failed", "error", err.Error())
+			logOrmError(err, "CommitTransaction failed", "error", err.Error())
 		}
 	}
 
@@ -345,7 +345,7 @@ func (s *impl) RollbackTransaction() (err *cd.Error) {
 	if s.executor != nil {
 		err = s.executor.RollbackTransaction()
 		if err != nil {
-			slog.Error("RollbackTransaction failed", "error", err.Error())
+			logOrmError(err, "RollbackTransaction failed", "error", err.Error())
 		}
 	}
 
@@ -361,13 +361,13 @@ func (s *impl) RollbackTransaction() (err *cd.Error) {
 func (s *impl) finalTransaction(operationErr *cd.Error) *cd.Error {
 	if operationErr == nil {
 		if err := s.executor.CommitTransaction(); err != nil {
-			slog.Error("finalTransaction Commit failed", "error", err.Error())
+			logOrmError(err, "finalTransaction Commit failed", "error", err.Error())
 			return err
 		}
 		return nil
 	}
 	if err := s.executor.RollbackTransaction(); err != nil {
-		slog.Error("finalTransaction Rollback failed", "error", err.Error())
+		logOrmError(err, "finalTransaction Rollback failed", "error", err.Error())
 		return err
 	}
 	return nil

@@ -83,7 +83,7 @@ func (s *updateRunner) updateHost(vModel models.Model) (err *cd.Error) {
 
 	_, err = s.executor.Execute(updateResult.SQL(), updateResult.Args()...)
 	if err != nil {
-		slog.Error("updateRunner updateHost Execute failed", "error", err.Error())
+		logOrmError(err, "updateRunner updateHost Execute failed", "error", err.Error())
 	}
 	return
 }
@@ -104,14 +104,14 @@ func (s *updateRunner) updateRelation(vModel models.Model, vField models.Field) 
 		// 引用关系：只刷新关系（增删链接），不处理实体
 		err = s.updateReferenceRelation(vModel, vField)
 		if err != nil {
-			slog.Error("updateRunner updateRelation updateReferenceRelation failed", "field", vField.GetName(), "error", err.Error())
+			logOrmError(err, "updateRunner updateRelation updateReferenceRelation failed", "field", vField.GetName(), "error", err.Error())
 		}
 		return
 	}
 	// 包含关系：同步处理关系和实体（先 deleteRelation 再 insertRelation）
 	err = s.updateContainRelation(vModel, vField)
 	if err != nil {
-		slog.Error("updateRunner updateRelation updateContainRelation failed", "field", vField.GetName(), "error", err.Error())
+		logOrmError(err, "updateRunner updateRelation updateContainRelation failed", "field", vField.GetName(), "error", err.Error())
 	}
 	return
 }
@@ -232,7 +232,7 @@ func (s *updateRunner) Update() (ret models.Model, err *cd.Error) {
 	if hasAssignedWritableBasicFields(s.vModel) {
 		err = s.updateHost(s.vModel)
 		if err != nil {
-			slog.Error("updateRunner Update updateHost failed", "error", err.Error())
+			logOrmError(err, "updateRunner Update updateHost failed", "error", err.Error())
 			return
 		}
 	}
@@ -246,7 +246,7 @@ func (s *updateRunner) Update() (ret models.Model, err *cd.Error) {
 
 		err = s.updateRelation(s.vModel, field)
 		if err != nil {
-			slog.Error("updateRunner Update updateRelation failed", "field", field.GetName(), "error", err.Error())
+			logOrmError(err, "updateRunner Update updateRelation failed", "field", field.GetName(), "error", err.Error())
 			return
 		}
 	}
@@ -358,7 +358,7 @@ func (s *impl) Update(vModel models.Model) (ret models.Model, err *cd.Error) {
 	updateRunner := newUpdateRunner(s.context, vModel, s.executor, s.modelProvider, s.modelCodec)
 	ret, err = updateRunner.Update()
 	if err != nil {
-		slog.Error("Update updateRunner.Update failed", "pkgKey", vModel.GetPkgKey(), "error", err.Error())
+		logOrmError(err, "Update updateRunner.Update failed", "pkgKey", vModel.GetPkgKey(), "error", err.Error())
 		return
 	}
 

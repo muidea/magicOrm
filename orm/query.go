@@ -967,7 +967,7 @@ func (s *queryRunner) innerQuery(vModel models.Model, filter models.Filter) (ret
 	_, err = s.executor.Query(queryResult.SQL(), false, queryResult.Args()...)
 	queryExecDuration = time.Since(stageStartTime)
 	if err != nil {
-		slog.Error("queryRunner innerQuery executor.Query failed", "error", err.Error())
+		logOrmError(err, "queryRunner innerQuery executor.Query failed", "error", err.Error())
 		return
 	}
 	defer func() {
@@ -1088,7 +1088,7 @@ func (s *queryRunner) innerAssignRelations(qModel models.Model, deepLevel int) (
 		}
 		err = s.assignModelField(qModel, field, deepLevel)
 		if err != nil {
-			slog.Error("queryRunner failed", "error", err.Error())
+			logOrmError(err, "queryRunner failed", "error", err.Error())
 			return
 		}
 	}
@@ -1114,7 +1114,7 @@ func (s *queryRunner) assignModelField(vModel models.Model, vField models.Field,
 	vErr := s.queryRelation(vModel, vField, deepLevel)
 	if vErr != nil {
 		err = vErr
-		slog.Error("queryRunner failed", "error", err.Error())
+		logOrmError(err, "queryRunner failed", "error", err.Error())
 		return
 	}
 
@@ -1152,14 +1152,14 @@ func (s *queryRunner) queryRelation(vModel models.Model, vField models.Field, de
 	if models.IsSliceField(vField) {
 		err = s.querySliceRelation(vModel, vField, deepLevel)
 		if err != nil {
-			slog.Error("queryRunner failed", "error", err.Error())
+			logOrmError(err, "queryRunner failed", "error", err.Error())
 		}
 		return
 	}
 
 	err = s.querySingleRelation(vModel, vField, deepLevel)
 	if err != nil {
-		slog.Error("queryRunner failed", "error", err.Error())
+		logOrmError(err, "queryRunner failed", "error", err.Error())
 	}
 	return
 }
@@ -1168,7 +1168,7 @@ func (s *queryRunner) querySingleRelation(vModel models.Model, vField models.Fie
 	valueList, _, valueErr := s.getRelationIDs(vModel, vField)
 	if valueErr != nil {
 		err = valueErr
-		slog.Error("queryRunner failed", "error", err.Error())
+		logOrmError(err, "queryRunner failed", "error", err.Error())
 		return
 	}
 
@@ -1186,7 +1186,7 @@ func (s *queryRunner) querySingleRelation(vModel models.Model, vField models.Fie
 
 	rvErr := s.innerQueryRelationSingleModel(valueList[0], vField, deepLevel)
 	if rvErr != nil {
-		slog.Error("queryRunner failed", "error", rvErr.Error())
+		logOrmError(rvErr, "queryRunner failed", "error", rvErr.Error())
 		err = rvErr
 		return
 	}
@@ -1223,7 +1223,7 @@ func (s *queryRunner) querySliceRelation(vModel models.Model, vField models.Fiel
 	valueList, _, valueErr := s.getRelationIDs(vModel, vField)
 	if valueErr != nil {
 		err = valueErr
-		slog.Error("queryRunner failed", "error", err.Error())
+		logOrmError(err, "queryRunner failed", "error", err.Error())
 		return
 	}
 	valueSize := len(valueList)
@@ -1234,7 +1234,7 @@ func (s *queryRunner) querySliceRelation(vModel models.Model, vField models.Fiel
 	rModelErr := s.innerQueryRelationSliceModel(valueList, vField, deepLevel)
 	if rModelErr != nil {
 		err = rModelErr
-		slog.Error("queryRunner failed", "error", rModelErr.Error())
+		logOrmError(err, "queryRunner failed", "error", rModelErr.Error())
 		return
 	}
 	return
@@ -1252,7 +1252,7 @@ func (s *queryRunner) innerQueryRelationKeys(vModel models.Model, vField models.
 	func() {
 		_, err = s.executor.Query(relationResult.SQL(), false, relationResult.Args()...)
 		if err != nil {
-			slog.Error("queryRunner failed", "error", err.Error())
+			logOrmError(err, "queryRunner failed", "error", err.Error())
 			return
 		}
 		defer s.executor.Finish()
@@ -1281,7 +1281,7 @@ func (s *queryRunner) innerQueryRelationSingleModel(id any, vField models.Field,
 	rModel, rErr := s.queryRelationModel(vField, id, deepLevel)
 	if rErr != nil {
 		err = rErr
-		slog.Error("queryRunner assignBasicField failed", "fieldId", id, "error", err.Error())
+		logOrmError(err, "queryRunner assignBasicField failed", "fieldId", id, "error", err.Error())
 		return
 	}
 
@@ -1324,7 +1324,7 @@ func (s *queryRunner) innerQueryRelationSliceModel(ids []any, vField models.Fiel
 
 	if len(missingIDs) > 0 {
 		if err = s.batchQueryRelationModels(vField, missingIDs, deepLevel); err != nil {
-			slog.Error("queryRunner failed", "error", err.Error())
+			logOrmError(err, "queryRunner failed", "error", err.Error())
 			return
 		}
 	}
@@ -1336,7 +1336,7 @@ func (s *queryRunner) innerQueryRelationSliceModel(ids []any, vField models.Fiel
 			cachedModel, queryErr = s.queryRelationModel(vField, id, deepLevel)
 			if queryErr != nil {
 				err = queryErr
-				slog.Error("queryRunner failed", "error", err.Error())
+				logOrmError(err, "queryRunner failed", "error", err.Error())
 				return
 			}
 		}
@@ -1391,7 +1391,7 @@ func (s *queryRunner) Query(filter models.Filter) (ret []models.Model, err *cd.E
 	dbQueryDuration = time.Since(stageStartTime)
 	if queryValueErr != nil {
 		err = queryValueErr
-		slog.Error("queryRunner failed", "error", err.Error())
+		logOrmError(err, "queryRunner failed", "error", err.Error())
 		return
 	}
 
@@ -1420,7 +1420,7 @@ func (s *queryRunner) Query(filter models.Filter) (ret []models.Model, err *cd.E
 
 	stageStartTime = time.Now()
 	if err = s.prefetchRelations(sliceValue, s.deepLevel); err != nil {
-		slog.Error("queryRunner prefetchRelations failed", "error", err.Error())
+		logOrmError(err, "queryRunner prefetchRelations failed", "error", err.Error())
 		return
 	}
 	prefetchRelationDuration = time.Since(stageStartTime)
@@ -1428,7 +1428,7 @@ func (s *queryRunner) Query(filter models.Filter) (ret []models.Model, err *cd.E
 	for idx := range sliceValue {
 		stageStartTime = time.Now()
 		if err = s.innerAssignRelations(sliceValue[idx], s.deepLevel); err != nil {
-			slog.Error("queryRunner failed", "error", err.Error())
+			logOrmError(err, "queryRunner failed", "error", err.Error())
 			return
 		}
 		assignRelationDuration += time.Since(stageStartTime)
@@ -1505,7 +1505,7 @@ func (s *impl) Query(vModel models.Model) (ret models.Model, err *cd.Error) {
 	queryVal, queryErr := vQueryRunner.Query(vFilter)
 	if queryErr != nil {
 		err = queryErr
-		slog.Error("Query queryRunner.Query failed", "pkgKey", vModel.GetPkgKey(), "error", err.Error())
+		logOrmError(err, "Query queryRunner.Query failed", "pkgKey", vModel.GetPkgKey(), "error", err.Error())
 		return
 	}
 	if len(queryVal) != 0 {

@@ -143,7 +143,7 @@ func (s *updateRunner) deleteRelationLinks(vModel models.Model, vField models.Fi
 	}
 	_, err = s.executor.Execute(result.SQL(), result.Args()...)
 	if err != nil {
-		slog.Error("deleteRelationLinks Execute failed", "field", vField.GetName(), "error", err.Error())
+		logOrmError(err, "deleteRelationLinks Execute failed", "field", vField.GetName(), "error", err.Error())
 	}
 	return
 }
@@ -181,7 +181,7 @@ func (s *updateRunner) insertRelationLinks(vModel models.Model, vField models.Fi
 		var idVal any
 		err = s.executor.ExecuteInsert(relationResult.SQL(), &idVal, relationResult.Args()...)
 		if err != nil {
-			slog.Error("insertRelationLinks ExecuteInsert failed", "field", vField.GetName(), "error", err.Error())
+			logOrmError(err, "insertRelationLinks ExecuteInsert failed", "field", vField.GetName(), "error", err.Error())
 			return
 		}
 	}
@@ -199,18 +199,18 @@ func (s *updateRunner) updateReferenceRelation(vModel models.Model, vField model
 	existingRightIDs, queryErr := s.queryExistingRightIDs(vModel, vField)
 	if queryErr != nil {
 		err = queryErr
-		slog.Error("updateRunner updateReferenceRelation queryExistingRightIDs failed", "field", vField.GetName(), "error", err.Error())
+		logOrmError(err, "updateRunner updateReferenceRelation queryExistingRightIDs failed", "field", vField.GetName(), "error", err.Error())
 		return
 	}
 	toDelete, toInsert := diffRelationIDs(existingRightIDs, newRightIDs)
 	err = s.deleteRelationLinks(vModel, vField, toDelete)
 	if err != nil {
-		slog.Error("updateRunner updateReferenceRelation deleteRelationLinks failed", "field", vField.GetName(), "error", err.Error())
+		logOrmError(err, "updateRunner updateReferenceRelation deleteRelationLinks failed", "field", vField.GetName(), "error", err.Error())
 		return
 	}
 	err = s.insertRelationLinks(vModel, vField, toInsert)
 	if err != nil {
-		slog.Error("updateRunner updateReferenceRelation insertRelationLinks failed", "field", vField.GetName(), "error", err.Error())
+		logOrmError(err, "updateRunner updateReferenceRelation insertRelationLinks failed", "field", vField.GetName(), "error", err.Error())
 	}
 	return
 }
@@ -220,14 +220,14 @@ func (s *updateRunner) updateContainRelation(vModel models.Model, vField models.
 	existingField, queryErr := s.queryExistingContainRelationField(vModel, vField)
 	if queryErr != nil {
 		err = queryErr
-		slog.Error("updateRunner updateContainRelation queryExistingContainRelationField failed", "field", vField.GetName(), "error", err.Error())
+		logOrmError(err, "updateRunner updateContainRelation queryExistingContainRelationField failed", "field", vField.GetName(), "error", err.Error())
 		return
 	}
 
 	unchanged, compareErr := s.compareRelationFieldValue(existingField, vField, 0)
 	if compareErr != nil {
 		err = compareErr
-		slog.Error("updateRunner updateContainRelation isContainRelationUnchanged failed", "field", vField.GetName(), "error", err.Error())
+		logOrmError(err, "updateRunner updateContainRelation isContainRelationUnchanged failed", "field", vField.GetName(), "error", err.Error())
 		return
 	}
 	if unchanged {
@@ -237,7 +237,7 @@ func (s *updateRunner) updateContainRelation(vModel models.Model, vField models.
 	handled, preciseErr := s.updateContainRelationPrecisely(vModel, existingField, vField)
 	if preciseErr != nil {
 		err = preciseErr
-		slog.Error("updateRunner updateContainRelation updateContainRelationPrecisely failed", "field", vField.GetName(), "error", err.Error())
+		logOrmError(err, "updateRunner updateContainRelation updateContainRelationPrecisely failed", "field", vField.GetName(), "error", err.Error())
 		return
 	}
 	if handled {
@@ -247,7 +247,7 @@ func (s *updateRunner) updateContainRelation(vModel models.Model, vField models.
 	newVal := vField.GetValue().Get()
 	err = s.deleteRelation(vModel, vField, 0)
 	if err != nil {
-		slog.Error("updateRunner updateContainRelation deleteRelation failed", "field", vField.GetName(), "error", err.Error())
+		logOrmError(err, "updateRunner updateContainRelation deleteRelation failed", "field", vField.GetName(), "error", err.Error())
 		return
 	}
 	if !models.IsValidField(vField) {
@@ -256,7 +256,7 @@ func (s *updateRunner) updateContainRelation(vModel models.Model, vField models.
 	vField.SetValue(newVal)
 	err = s.insertRelation(vModel, vField)
 	if err != nil {
-		slog.Error("updateRunner updateContainRelation insertRelation failed", "field", vField.GetName(), "error", err.Error())
+		logOrmError(err, "updateRunner updateContainRelation insertRelation failed", "field", vField.GetName(), "error", err.Error())
 	}
 	return
 }

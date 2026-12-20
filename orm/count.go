@@ -92,7 +92,7 @@ func (s *impl) Count(vFilter models.Filter) (ret int64, err *cd.Error) {
 	queryVal, queryErr := countRunner.Count(vFilter)
 	if queryErr != nil {
 		err = queryErr
-		slog.Error("Count countRunner.Count failed", "error", err.Error())
+		logOrmError(err, "Count countRunner.Count failed", "error", err.Error())
 		return
 	}
 

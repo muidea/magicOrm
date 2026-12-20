@@ -3,10 +3,19 @@ package postgres
 import (
 	"database/sql"
 	"errors"
+	"log/slog"
 
 	"github.com/lib/pq"
 	cd "github.com/muidea/magicCommon/def"
 )
+
+func logExecutionFailure(err *cd.Error, msg string, args ...any) {
+	if err != nil && err.Code == cd.VersionConflict {
+		slog.Debug(msg, args...)
+		return
+	}
+	slog.Error(msg, args...)
+}
 
 // databaseError classifies confirmed constraint/transaction conflicts without
 // retrying them. Connection loss and unknown outcomes remain unexpected; only

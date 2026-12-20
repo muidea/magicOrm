@@ -82,7 +82,7 @@ func (s *insertRunner) insertHost(vModel models.Model) (err *cd.Error) {
 	pkVal, pkErr := s.innerHost(vModel)
 	if pkErr != nil {
 		err = pkErr
-		slog.Error("insertRunner insertHost innerHost failed", "error", pkErr.Error())
+		logOrmError(err, "insertRunner insertHost innerHost failed", "error", pkErr.Error())
 		return
 	}
 
@@ -115,7 +115,7 @@ func (s *insertRunner) innerHost(vModel models.Model) (ret any, err *cd.Error) {
 	idErr := s.executor.ExecuteInsert(insertResult.SQL(), &idVal, insertResult.Args()...)
 	if idErr != nil {
 		err = idErr
-		slog.Error("insertRunner insertHost failed", "error", err.Error())
+		logOrmError(err, "insertRunner insertHost failed", "error", err.Error())
 		return
 	}
 
@@ -128,7 +128,7 @@ func (s *insertRunner) insertRelation(vModel models.Model, vField models.Field) 
 		rErr := s.insertSliceRelation(vModel, vField)
 		if rErr != nil {
 			err = rErr
-			slog.Error("insertRunner failed", "error", err.Error())
+			logOrmError(err, "insertRunner failed", "error", err.Error())
 			return
 		}
 		return
@@ -137,7 +137,7 @@ func (s *insertRunner) insertRelation(vModel models.Model, vField models.Field) 
 	rErr := s.insertSingleRelation(vModel, vField)
 	if rErr != nil {
 		err = rErr
-		slog.Error("insertRunner failed", "error", err.Error())
+		logOrmError(err, "insertRunner failed", "error", err.Error())
 		return
 	}
 	return
@@ -163,7 +163,7 @@ func (s *insertRunner) insertSingleRelation(vModel models.Model, vField models.F
 		rModel, rErr = rInsertRunner.Insert()
 		if rErr != nil {
 			err = rErr
-			slog.Error("insertRunner insertRelation failed", "pkgKey", vModel.GetPkgKey(), "error", rErr.Error())
+			logOrmError(err, "insertRunner insertRelation failed", "pkgKey", vModel.GetPkgKey(), "error", rErr.Error())
 			return
 		}
 	}
@@ -178,7 +178,7 @@ func (s *insertRunner) insertSingleRelation(vModel models.Model, vField models.F
 	var idVal any
 	err = s.executor.ExecuteInsert(relationSQL.SQL(), &idVal, relationSQL.Args()...)
 	if err != nil {
-		slog.Error("insertRunner insertHost failed", "error", err.Error())
+		logOrmError(err, "insertRunner insertHost failed", "error", err.Error())
 		return
 	}
 
@@ -208,7 +208,7 @@ func (s *insertRunner) insertSliceRelation(vModel models.Model, vField models.Fi
 			rModel, rErr = rInsertRunner.Insert()
 			if rErr != nil {
 				err = rErr
-				slog.Error("insertRunner insertRelation failed", "field", vField.GetName(), "error", err.Error())
+				logOrmError(err, "insertRunner insertRelation failed", "field", vField.GetName(), "error", err.Error())
 				return
 			}
 		}
@@ -223,7 +223,7 @@ func (s *insertRunner) insertSliceRelation(vModel models.Model, vField models.Fi
 		var idVal any
 		err = s.executor.ExecuteInsert(relationResult.SQL(), &idVal, relationResult.Args()...)
 		if err != nil {
-			slog.Error("insertRunner insertRelation failed", "field", vField.GetName(), "error", err.Error())
+			logOrmError(err, "insertRunner insertRelation failed", "field", vField.GetName(), "error", err.Error())
 			return
 		}
 
@@ -305,14 +305,14 @@ func (s *insertRunner) Insert() (ret models.Model, err *cd.Error) {
 
 	err = s.insertHost(s.vModel)
 	if err != nil {
-		slog.Error("insertRunner insertHost failed", "error", err.Error())
+		logOrmError(err, "insertRunner insertHost failed", "error", err.Error())
 		return
 	}
 
 	for _, field := range relations {
 		err = s.insertRelation(s.vModel, field)
 		if err != nil {
-			slog.Error("insertRunner failed", "error", err.Error())
+			logOrmError(err, "insertRunner failed", "error", err.Error())
 			return
 		}
 	}
@@ -367,7 +367,7 @@ func (s *impl) Insert(vModel models.Model) (ret models.Model, err *cd.Error) {
 	insertRunner := newInsertRunner(s.context, vModel, s.executor, s.modelProvider, s.modelCodec)
 	ret, err = insertRunner.Insert()
 	if err != nil {
-		slog.Error("Insert insertRunner.Insert failed", "pkgKey", vModel.GetPkgKey(), "error", err.Error())
+		logOrmError(err, "Insert insertRunner.Insert failed", "pkgKey", vModel.GetPkgKey(), "error", err.Error())
 		return
 	}
 	return

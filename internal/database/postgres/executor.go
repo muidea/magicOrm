@@ -325,7 +325,7 @@ func (s *ConnExecutor) Query(sql string, needCols bool, args ...any) (ret []stri
 		elapse := endTime.Sub(startTime)
 		database.RecordDatabaseQuery(database.DatabasePostgreSQL, sql, elapse, err)
 		if err != nil {
-			slog.Error("Query failed", "execute_time", startTime.Local().String(), "elapse", elapse, "sql", sql, "error", err.Error())
+			logExecutionFailure(err, "Query failed", "execute_time", startTime.Local().String(), "elapse", elapse, "sql", sql, "error", err.Error())
 			return
 		}
 
@@ -342,14 +342,14 @@ func (s *ConnExecutor) Query(sql string, needCols bool, args ...any) (ret []stri
 		rows, rowErr := s.dbConnPtr.QueryContext(s.executeContetxt, sql, args...)
 		if rowErr != nil {
 			err = databaseError(rowErr)
-			slog.Error("Query failed", "sql", sql, "args", args, "error", rowErr.Error())
+			logExecutionFailure(err, "Query failed", "sql", sql, "args", args, "error", rowErr.Error())
 			return
 		}
 		if needCols {
 			cols, colsErr := rows.Columns()
 			if colsErr != nil {
 				err = databaseError(colsErr)
-				slog.Error("Query failed", "sql", sql, "operation", "rows.Columns", "error", colsErr.Error())
+				logExecutionFailure(err, "Query failed", "sql", sql, "operation", "rows.Columns", "error", colsErr.Error())
 				return
 			}
 
@@ -360,14 +360,14 @@ func (s *ConnExecutor) Query(sql string, needCols bool, args ...any) (ret []stri
 		rows, rowErr := s.dbTx.Query(sql, args...)
 		if rowErr != nil {
 			err = resolveTxError(&s.txAbortErr, &s.dbRollbackOnly, rowErr)
-			slog.Error("Query failed", "sql", sql, "operation", "s.dbTx.Query", "error", rowErr.Error())
+			logExecutionFailure(err, "Query failed", "sql", sql, "operation", "s.dbTx.Query", "error", rowErr.Error())
 			return
 		}
 		if needCols {
 			cols, colsErr := rows.Columns()
 			if colsErr != nil {
 				err = resolveTxError(&s.txAbortErr, &s.dbRollbackOnly, colsErr)
-				slog.Error("Query failed", "sql", sql, "operation", "rows.Columns", "error", colsErr.Error())
+				logExecutionFailure(err, "Query failed", "sql", sql, "operation", "rows.Columns", "error", colsErr.Error())
 				return
 			}
 
@@ -437,7 +437,7 @@ func (s *ConnExecutor) Execute(sql string, args ...any) (rowsAffected int64, err
 		elapse := endTime.Sub(startTime)
 		database.RecordDatabaseExecution(database.DatabasePostgreSQL, sql, err == nil, elapse)
 		if err != nil {
-			slog.Error("Execute failed", "execute_time", startTime.Local().String(), "elapse", elapse, "sql", sql, "error", err.Error())
+			logExecutionFailure(err, "Execute failed", "execute_time", startTime.Local().String(), "elapse", elapse, "sql", sql, "error", err.Error())
 			return
 		}
 
@@ -454,7 +454,7 @@ func (s *ConnExecutor) Execute(sql string, args ...any) (rowsAffected int64, err
 		result, resultErr := s.dbConnPtr.ExecContext(s.executeContetxt, sql, args...)
 		if resultErr != nil {
 			err = databaseError(resultErr)
-			slog.Error("Execute failed", "value", "s.dbHandle.Exec", "error", resultErr.Error())
+			logExecutionFailure(err, "Execute failed", "value", "s.dbHandle.Exec", "error", resultErr.Error())
 			return
 		}
 
@@ -465,7 +465,7 @@ func (s *ConnExecutor) Execute(sql string, args ...any) (rowsAffected int64, err
 	result, resultErr := s.dbTx.Exec(sql, args...)
 	if resultErr != nil {
 		err = resolveTxError(&s.txAbortErr, &s.dbRollbackOnly, resultErr)
-		slog.Error("Execute failed", "value", "s.dbTx.Exec", "error", resultErr.Error())
+		logExecutionFailure(err, "Execute failed", "value", "s.dbTx.Exec", "error", resultErr.Error())
 		return
 	}
 
@@ -489,7 +489,7 @@ func (s *ConnExecutor) ExecuteInsert(sql string, pkValOut any, args ...any) (err
 		elapse := endTime.Sub(startTime)
 		database.RecordDatabaseExecution(database.DatabasePostgreSQL, sql, err == nil, elapse)
 		if err != nil {
-			slog.Error("ExecuteInsert failed", "execute_time", startTime.Local().String(), "elapse", elapse, "sql", sql, "error", err.Error())
+			logExecutionFailure(err, "ExecuteInsert failed", "execute_time", startTime.Local().String(), "elapse", elapse, "sql", sql, "error", err.Error())
 			return
 		}
 
@@ -506,13 +506,13 @@ func (s *ConnExecutor) ExecuteInsert(sql string, pkValOut any, args ...any) (err
 		rowPtr := s.dbConnPtr.QueryRowContext(s.executeContetxt, sql, args...)
 		if qErr := rowPtr.Err(); qErr != nil {
 			err = databaseError(qErr)
-			slog.Error("ExecuteInsert failed", "value", "rowPtr.Err", "error", qErr.Error())
+			logExecutionFailure(err, "ExecuteInsert failed", "value", "rowPtr.Err", "error", qErr.Error())
 			return
 		}
 
 		if rErr := rowPtr.Scan(pkValOut); rErr != nil {
 			err = databaseError(rErr)
-			slog.Error("ExecuteInsert failed", "value", "rowPtr.Scan", "error", rErr.Error())
+			logExecutionFailure(err, "ExecuteInsert failed", "value", "rowPtr.Scan", "error", rErr.Error())
 			return
 		}
 
@@ -522,7 +522,7 @@ func (s *ConnExecutor) ExecuteInsert(sql string, pkValOut any, args ...any) (err
 	rowPtr := s.dbTx.QueryRowContext(s.executeContetxt, sql, args...)
 	if qErr := rowPtr.Err(); qErr != nil {
 		err = resolveTxError(&s.txAbortErr, &s.dbRollbackOnly, qErr)
-		slog.Error("ExecuteInsert failed", "value", "rowPtr.Err", "error", qErr.Error())
+		logExecutionFailure(err, "ExecuteInsert failed", "value", "rowPtr.Err", "error", qErr.Error())
 		return
 	}
 
@@ -532,7 +532,7 @@ func (s *ConnExecutor) ExecuteInsert(sql string, pkValOut any, args ...any) (err
 		} else {
 			err = resolveTxError(&s.txAbortErr, &s.dbRollbackOnly, rErr)
 		}
-		slog.Error("ExecuteInsert failed", "value", "rowPtr.Scan", "error", rErr.Error())
+		logExecutionFailure(err, "ExecuteInsert failed", "value", "rowPtr.Scan", "error", rErr.Error())
 		return
 	}
 
@@ -706,7 +706,7 @@ func (s *HostExecutor) Query(sql string, needCols bool, args ...any) (ret []stri
 		elapse := endTime.Sub(startTime)
 		database.RecordDatabaseQuery(database.DatabasePostgreSQL, sql, elapse, err)
 		if err != nil {
-			slog.Error("Query failed", "execute_time", startTime.Local().String(), "elapse", elapse, "sql", sql, "error", err.Error())
+			logExecutionFailure(err, "Query failed", "execute_time", startTime.Local().String(), "elapse", elapse, "sql", sql, "error", err.Error())
 			return
 		}
 
@@ -724,14 +724,14 @@ func (s *HostExecutor) Query(sql string, needCols bool, args ...any) (ret []stri
 			rows, rowErr := s.dbHandle.QueryContext(s.executeContetxt, sql, args...)
 			if rowErr != nil {
 				err = databaseError(rowErr)
-				slog.Error("Query failed", "sql", sql, "args", args, "error", rowErr.Error())
+				logExecutionFailure(err, "Query failed", "sql", sql, "args", args, "error", rowErr.Error())
 				return
 			}
 			if needCols {
 				cols, colsErr := rows.Columns()
 				if colsErr != nil {
 					err = databaseError(colsErr)
-					slog.Error("Query failed", "sql", sql, "operation", "rows.Columns", "error", colsErr.Error())
+					logExecutionFailure(err, "Query failed", "sql", sql, "operation", "rows.Columns", "error", colsErr.Error())
 					return
 				}
 
@@ -743,14 +743,14 @@ func (s *HostExecutor) Query(sql string, needCols bool, args ...any) (ret []stri
 		rows, rowErr := s.dbHandle.Query(sql, args...)
 		if rowErr != nil {
 			err = databaseError(rowErr)
-			slog.Error("Query failed", "sql", sql, "args", args, "error", rowErr.Error())
+			logExecutionFailure(err, "Query failed", "sql", sql, "args", args, "error", rowErr.Error())
 			return
 		}
 		if needCols {
 			cols, colsErr := rows.Columns()
 			if colsErr != nil {
 				err = databaseError(colsErr)
-				slog.Error("Query failed", "sql", sql, "operation", "rows.Columns", "error", colsErr.Error())
+				logExecutionFailure(err, "Query failed", "sql", sql, "operation", "rows.Columns", "error", colsErr.Error())
 				return
 			}
 
@@ -761,14 +761,14 @@ func (s *HostExecutor) Query(sql string, needCols bool, args ...any) (ret []stri
 		rows, rowErr := s.dbTx.Query(sql, args...)
 		if rowErr != nil {
 			err = resolveTxError(&s.txAbortErr, &s.dbRollbackOnly, rowErr)
-			slog.Error("Query failed", "sql", sql, "operation", "s.dbTx.Query", "error", rowErr.Error())
+			logExecutionFailure(err, "Query failed", "sql", sql, "operation", "s.dbTx.Query", "error", rowErr.Error())
 			return
 		}
 		if needCols {
 			cols, colsErr := rows.Columns()
 			if colsErr != nil {
 				err = resolveTxError(&s.txAbortErr, &s.dbRollbackOnly, colsErr)
-				slog.Error("Query failed", "sql", sql, "operation", "rows.Columns", "error", colsErr.Error())
+				logExecutionFailure(err, "Query failed", "sql", sql, "operation", "rows.Columns", "error", colsErr.Error())
 				return
 			}
 
@@ -838,7 +838,7 @@ func (s *HostExecutor) Execute(sql string, args ...any) (rowsAffected int64, err
 		elapse := endTime.Sub(startTime)
 		database.RecordDatabaseExecution(database.DatabasePostgreSQL, sql, err == nil, elapse)
 		if err != nil {
-			slog.Error("Execute failed", "execute_time", startTime.Local().String(), "elapse", elapse, "sql", sql, "error", err.Error())
+			logExecutionFailure(err, "Execute failed", "execute_time", startTime.Local().String(), "elapse", elapse, "sql", sql, "error", err.Error())
 			return
 		}
 
@@ -856,7 +856,7 @@ func (s *HostExecutor) Execute(sql string, args ...any) (rowsAffected int64, err
 			result, resultErr := s.dbHandle.ExecContext(s.executeContetxt, sql, args...)
 			if resultErr != nil {
 				err = databaseError(resultErr)
-				slog.Error("Execute failed", "value", "s.dbHandle.Exec", "error", resultErr.Error())
+				logExecutionFailure(err, "Execute failed", "value", "s.dbHandle.Exec", "error", resultErr.Error())
 				return
 			}
 
@@ -866,7 +866,7 @@ func (s *HostExecutor) Execute(sql string, args ...any) (rowsAffected int64, err
 		result, resultErr := s.dbHandle.Exec(sql, args...)
 		if resultErr != nil {
 			err = databaseError(resultErr)
-			slog.Error("Execute failed", "value", "s.dbHandle.Exec", "error", resultErr.Error())
+			logExecutionFailure(err, "Execute failed", "value", "s.dbHandle.Exec", "error", resultErr.Error())
 			return
 		}
 		rowsAffected, _ = result.RowsAffected()
@@ -876,7 +876,7 @@ func (s *HostExecutor) Execute(sql string, args ...any) (rowsAffected int64, err
 	result, resultErr := s.dbTx.Exec(sql, args...)
 	if resultErr != nil {
 		err = resolveTxError(&s.txAbortErr, &s.dbRollbackOnly, resultErr)
-		slog.Error("Execute failed", "value", "s.dbTx.Exec", "error", resultErr.Error())
+		logExecutionFailure(err, "Execute failed", "value", "s.dbTx.Exec", "error", resultErr.Error())
 		return
 	}
 
@@ -900,7 +900,7 @@ func (s *HostExecutor) ExecuteInsert(sql string, pkValOut any, args ...any) (err
 		elapse := endTime.Sub(startTime)
 		database.RecordDatabaseExecution(database.DatabasePostgreSQL, sql, err == nil, elapse)
 		if err != nil {
-			slog.Error("ExecuteInsert failed", "execute_time", startTime.Local().String(), "elapse", elapse, "sql", sql, "error", err.Error())
+			logExecutionFailure(err, "ExecuteInsert failed", "execute_time", startTime.Local().String(), "elapse", elapse, "sql", sql, "error", err.Error())
 			return
 		}
 
@@ -918,13 +918,13 @@ func (s *HostExecutor) ExecuteInsert(sql string, pkValOut any, args ...any) (err
 			rowPtr := s.dbHandle.QueryRowContext(s.executeContetxt, sql, args...)
 			if qErr := rowPtr.Err(); qErr != nil {
 				err = databaseError(qErr)
-				slog.Error("ExecuteInsert failed", "value", "rowPtr.Err", "error", qErr.Error())
+				logExecutionFailure(err, "ExecuteInsert failed", "value", "rowPtr.Err", "error", qErr.Error())
 				return
 			}
 
 			if rErr := rowPtr.Scan(pkValOut); rErr != nil {
 				err = databaseError(rErr)
-				slog.Error("ExecuteInsert failed", "value", "rowPtr.Scan", "error", rErr.Error())
+				logExecutionFailure(err, "ExecuteInsert failed", "value", "rowPtr.Scan", "error", rErr.Error())
 				return
 			}
 
@@ -933,12 +933,12 @@ func (s *HostExecutor) ExecuteInsert(sql string, pkValOut any, args ...any) (err
 		rowPtr := s.dbHandle.QueryRow(sql, args...)
 		if qErr := rowPtr.Err(); qErr != nil {
 			err = databaseError(qErr)
-			slog.Error("ExecuteInsert failed", "value", "rowPtr.Err", "error", qErr.Error())
+			logExecutionFailure(err, "ExecuteInsert failed", "value", "rowPtr.Err", "error", qErr.Error())
 			return
 		}
 		if rErr := rowPtr.Scan(pkValOut); rErr != nil {
 			err = databaseError(rErr)
-			slog.Error("ExecuteInsert failed", "value", "rowPtr.Scan", "error", rErr.Error())
+			logExecutionFailure(err, "ExecuteInsert failed", "value", "rowPtr.Scan", "error", rErr.Error())
 			return
 		}
 		return
@@ -947,7 +947,7 @@ func (s *HostExecutor) ExecuteInsert(sql string, pkValOut any, args ...any) (err
 	rowPtr := s.dbTx.QueryRow(sql, args...)
 	if qErr := rowPtr.Err(); qErr != nil {
 		err = resolveTxError(&s.txAbortErr, &s.dbRollbackOnly, qErr)
-		slog.Error("ExecuteInsert failed", "value", "rowPtr.Err", "error", qErr.Error())
+		logExecutionFailure(err, "ExecuteInsert failed", "value", "rowPtr.Err", "error", qErr.Error())
 		return
 	}
 
@@ -957,7 +957,7 @@ func (s *HostExecutor) ExecuteInsert(sql string, pkValOut any, args ...any) (err
 		} else {
 			err = resolveTxError(&s.txAbortErr, &s.dbRollbackOnly, rErr)
 		}
-		slog.Error("ExecuteInsert failed", "value", "rowPtr.Scan", "error", rErr.Error())
+		logExecutionFailure(err, "ExecuteInsert failed", "value", "rowPtr.Scan", "error", rErr.Error())
 		return
 	}
 
