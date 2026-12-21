@@ -11,12 +11,12 @@ build:
 
 test:
 	@echo "Running tests..."
-	go test ./... --count=1
+	TMPDIR=/tmp go test -mod=vendor -count=1 ./...
 
 lint:
 	@echo "Running code quality checks..."
 	@echo "1. Running go vet..."
-	@go vet ./... 2>&1 | (grep -v "^vendor/" || true)
+	@go vet -mod=vendor ./... 2>&1 | (grep -v "^vendor/" || true)
 	@echo "2. Checking code format (excluding vendor)..."
 	@if find . -name "*.go" -not -path "./vendor/*" -exec gofmt -d {} + 2>/dev/null | grep -q '^'; then \
 		echo "Code is not formatted correctly. Run 'make fmt' to fix."; \
@@ -28,7 +28,7 @@ lint:
 
 vet:
 	@echo "Running go vet..."
-	go vet ./...
+	go vet -mod=vendor ./...
 
 fmt:
 	@echo "Formatting code..."
