@@ -2,7 +2,7 @@
 
 默认 `go test ./... -count=1` 与 `unit_test.sh` 不连接数据库，所有数据库测试保留可见 skip。MySQL 编译路径使用 `go test -tags=mysql ./... -count=1`。`go vet ./...` 和 `go build ./...` 亦纳入 CI。完整 README 样例与可编译源文件一致性由测试校验。
 
-CI 保留轻量文档检查 `python3 scripts/check_docs.py`：文档仍使用 `~/` 开头的标准引用，本仓 `magicOrm` 映射到脚本所在的当前 checkout，不依赖 runner 的主目录或检出目录名。跨仓引用在目标仓库可用时检查文件存在性，仓库未检出时明确输出 `Not checked`，不能视作跨仓检查通过。完整工作区继续运行 `python3 magicPlatform/tools/check_documentation_layout.py` 核对平台正文与跨仓引用。检查脚本回归命令为 `python3 -m unittest discover -s scripts -p 'test_check_docs.py'`，同样纳入 CI。
+CI 保留轻量文档检查 `python3 scripts/check_docs.py`：本仓 Markdown 链接统一使用相对于当前文档目录的相对路径，在当前 checkout 内校验目标存在性，禁止 `~/`、绝对路径、`file://` 及越出仓库根目录的路径遍历，不依赖 runner 主目录或检出目录名。跨仓引用按文档治理规范使用 `<RepoName>/<path>` 逻辑路径文本表达，完整工作区核对统一运行 `python3 magicPlatform/tools/check_documentation_layout.py --workspace-root <workspace-root>`。检查脚本回归命令为 `python3 -m unittest discover -s scripts -p 'test_check_docs.py'`，同样纳入 CI。
 
 ## PostgreSQL 隔离全量
 
