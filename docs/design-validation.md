@@ -1,9 +1,9 @@
 # 验证系统设计
 
-**功能块**：`~/codespace/magicOrm/validation`
-**依据**：`~/codespace/magicOrm/validation/manager.go`、`~/codespace/magicOrm/validation/scenario.go`、`~/codespace/magicOrm/internal/validation/constraints`、`~/codespace/magicOrm/internal/validation/types`、`~/codespace/magicOrm/internal/validation/database`、`~/codespace/magicOrm/validation/errors`。
+**功能块**：`validation`
+**依据**：`validation/manager.go`、`validation/scenario.go`、`internal/validation/constraints`、`internal/validation/types`、`internal/validation/database`、`validation/errors`。
 
-[← 返回设计文档索引](~/codespace/magicOrm/docs/README.md)
+[← 返回设计文档索引](README.md)
 
 ---
 
@@ -29,7 +29,7 @@
 | ScenarioDelete | Delete | 是 |
 | ScenarioQuery | Query / BatchQuery | **否** |
 
-入口：`ValidationManager.ValidateModel(model, context)`。Orm 通过内部 `validateModel(model, scenario)` 传入 `errors.Scenario*` 与 `validation.OperationType`（Create/Read/Update/Delete）。约束定义见 [design-models.md](~/codespace/magicOrm/docs/design-models.md)。
+入口：`ValidationManager.ValidateModel(model, context)`。Orm 通过内部 `validateModel(model, scenario)` 传入 `errors.Scenario*` 与 `validation.OperationType`（Create/Read/Update/Delete）。约束定义见 [design-models.md](design-models.md)。
 
 ### 2.1 四层之间的交互与数据流
 
@@ -42,18 +42,18 @@
 ## 3. 配置
 
 - `DefaultConfig()` / `SimpleConfig()`：与 README 一致。
-- 各层开关、EnableCaching、CacheTTL、StopOnFirstError 等见 `~/codespace/magicOrm/validation/manager.go` 与 README 验证配置小节。
+- 各层开关、EnableCaching、CacheTTL、StopOnFirstError 等见 `validation/manager.go` 与 README 验证配置小节。
 
 ### 3.1 验证失败时的错误
 
 - 验证失败返回 `*cd.Error`，当前主要使用 **IllegalParam**；错误信息由各约束/类型校验生成，带字段名或上下文。
 - 若错误来自数据库层验证，则会映射为 **DatabaseError**；多字段错误会聚合为 `Multiple validation errors: field (count), ...`。
-- 错误码与格式的完整约定见 [error-codes.md](~/codespace/magicOrm/docs/error-codes.md)。
+- 错误码与格式的完整约定见 [error-codes.md](error-codes.md)。
 
 ### 3.2 自定义验证扩展（评审 VAL-002）
 
 - **自定义约束**：通过 `ValidationFactory.RegisterCustomConstraint(key models.Key, validator models.ValidatorFunc) error` 注册。`key` 与 struct 标签 `constraint:"key"` 或 `constraint:"key,arg1,arg2"` 对应；`validator(value, args)` 在约束层被调用。使用前需通过同一 Factory 创建 ValidationManager，以便 Manager 使用已注册的约束。
-- **自定义类型处理**：通过 `ValidationFactory.RegisterTypeHandler(typeName string, handler types.TypeHandler) error` 注册，用于类型层的转换与校验。示例见 `~/codespace/magicOrm/validation/example/usage_example.go`、`~/codespace/magicOrm/validation/test/integration_test.go`。
+- **自定义类型处理**：通过 `ValidationFactory.RegisterTypeHandler(typeName string, handler types.TypeHandler) error` 注册，用于类型层的转换与校验。示例见 `validation/example/usage_example.go`、`validation/test/integration_test.go`。
 
 ### 3.3 国际化与性能（评审 VAL-003、VAL-004）
 
@@ -76,7 +76,7 @@
   - `ValidateModel` 会通过 `AdaptModel/AdaptField` 基于真实 `models.Model` / `models.Field` 抽取字段类型、约束与当前值；
   - 适配时会优先保留字段运行时承载类型，避免将 `datetime`、struct relation、slice relation 误降级成 `time.Time` / `interface{}` / `[]interface{}`。
 - **规划中的演进方向**：
-  - 明确验证错误的结构化格式（错误码 + 字段路径 + 约束 key），与 [error-codes.md](~/codespace/magicOrm/docs/error-codes.md) 中的约定保持一致；
+  - 明确验证错误的结构化格式（错误码 + 字段路径 + 约束 key），与 [error-codes.md](error-codes.md) 中的约定保持一致；
   - 按需补充数据库层与场景层的更多策略（如更细粒度的 Query 验证、只读/只写字段的统一策略等）。
 
 在这些演进完成前，使用方应将当前验证系统理解为「已具备真实模型适配能力与扩展点，但更细粒度的错误结构和策略编排仍可继续增强」。
@@ -93,4 +93,4 @@
 
 三个公开入口在所有捷径前统一解析上下文，顺序为 Manager 配置、场景默认、调用显式完整选项。空场景使用 SetScenario 默认，否则 Insert；显式未知场景报错。使用 WithOptions 标记覆盖，包括 false；直接赋值 Options 不表示显式覆盖。原始模型与 AdaptModel 使用相同的更新赋值跳过和自动主键处理。
 
-Manager/Factory 将 CacheTTL 与 MaxCacheSize 传入约束缓存；0 为库默认，负数禁用并报告，EnableCaching=false 优先。容量指约束结果条目，TTL 为滑动期限；读取惰性过期、写入容量淘汰，不启动每个缓存的清理协程，未启用整体模型结果缓存。注册自定义规则清缓存；池化 Manager 归还时清空所有使用期状态并恢复构造配置。Manager 不保证并发配置与调用安全。详见[校验使用](~/codespace/magicOrm/validation/README.md)。
+Manager/Factory 将 CacheTTL 与 MaxCacheSize 传入约束缓存；0 为库默认，负数禁用并报告，EnableCaching=false 优先。容量指约束结果条目，TTL 为滑动期限；读取惰性过期、写入容量淘汰，不启动每个缓存的清理协程，未启用整体模型结果缓存。注册自定义规则清缓存；池化 Manager 归还时清空所有使用期状态并恢复构造配置。Manager 不保证并发配置与调用安全。详见[校验使用](../validation/README.md)。

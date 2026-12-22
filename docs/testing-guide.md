@@ -1,13 +1,13 @@
 # 测试指南
 
-默认 `go test ./... -count=1` 与 `~/codespace/magicOrm/unit_test.sh` 不连接数据库，所有数据库测试保留可见 skip。MySQL 编译路径使用 `go test -tags=mysql ./... -count=1`。`go vet ./...` 和 `go build ./...` 亦纳入 CI。完整 README 样例与可编译源文件一致性由测试校验。
+默认 `go test ./... -count=1` 与 `unit_test.sh` 不连接数据库，所有数据库测试保留可见 skip。MySQL 编译路径使用 `go test -tags=mysql ./... -count=1`。`go vet ./...` 和 `go build ./...` 亦纳入 CI。完整 README 样例与可编译源文件一致性由测试校验。
 
-CI 保留轻量文档检查 `python3 scripts/check_docs.py`：文档仍使用 `~/` 开头的标准引用，本仓 `~/codespace/magicOrm` 映射到脚本所在的当前 checkout，不依赖 runner 的主目录或检出目录名。跨仓引用在目标仓库可用时检查文件存在性，仓库未检出时明确输出 `Not checked`，不能视作跨仓检查通过。完整工作区继续运行 `python3 ~/dataspace/magicPlatform/tools/check_documentation_layout.py` 核对平台正文与跨仓引用。检查脚本回归命令为 `python3 -m unittest discover -s scripts -p 'test_check_docs.py'`，同样纳入 CI。
+CI 保留轻量文档检查 `python3 scripts/check_docs.py`：文档仍使用 `~/` 开头的标准引用，本仓 `magicOrm` 映射到脚本所在的当前 checkout，不依赖 runner 的主目录或检出目录名。跨仓引用在目标仓库可用时检查文件存在性，仓库未检出时明确输出 `Not checked`，不能视作跨仓检查通过。完整工作区继续运行 `python3 magicPlatform/tools/check_documentation_layout.py` 核对平台正文与跨仓引用。检查脚本回归命令为 `python3 -m unittest discover -s scripts -p 'test_check_docs.py'`，同样纳入 CI。
 
 ## PostgreSQL 隔离全量
 
 ```bash
-cd ~/codespace/magicOrm
+cd magicOrm
 ./scripts/integration_postgres.sh
 ```
 
@@ -28,28 +28,28 @@ Schema 物理专项另读 MAGICORM_SCHEMA_TEST_POSTGRES_DSN，必须为显式账
 - owned 图、内联组合唯一、跨实例物理名隔离、目录检查、UTC 使用隔离 PostgreSQL；并发写唯一成功/冲突分别核对。
 - 旧 TestNewPool/TestMasterSlaver 固定数据库压力与复制授权代码已移除，其事务风险由有断言的内存生命周期测试替代；禁止用按名称排除失败测试充当默认安全入口。
 
-源码、隔离库、消费者默认 vendor 与 Live 分别记录。本轮方案和状态见[收口方案](~/dataspace/magicPlatform/docs/technical/orm-capability-closeout-plan.md)。
+源码、隔离库、消费者默认 vendor 与 Live 分别记录。本轮方案和状态见收口方案（`magicPlatform/docs/technical/orm-capability-closeout-plan.md`）。
 
 ## 可编译使用样例与专项入口
 
-初次接入先读[完整 quickstart](~/codespace/magicOrm/examples/quickstart/main.go)，它包含 imports、显式配置、Schema 准备、数据库绑定、模型注册、校验、写入和释放。其余主题直接引用同仓编译的完整用例，避免在文档重复手抄 API；内存 executor 用例只说明接口与失败路径，物理结果以隔离测试为准。
+初次接入先读[完整 quickstart](../examples/quickstart/main.go)，它包含 imports、显式配置、Schema 准备、数据库绑定、模型注册、校验、写入和释放。其余主题直接引用同仓编译的完整用例，避免在文档重复手抄 API；内存 executor 用例只说明接口与失败路径，物理结果以隔离测试为准。
 
 | 主题 | 完整源码 | 执行层级 |
 | --- | --- | --- |
-| Local 注册与 CRUD | [Local 用例](~/codespace/magicOrm/test/simple_local_test.go)及[环境门禁](~/codespace/magicOrm/test/integration_test.go) | 隔离 PostgreSQL |
-| Remote 声明、值与 CRUD | [Remote 用例](~/codespace/magicOrm/test/simple_remote_test.go)及[结构定义](~/codespace/magicOrm/test/define_local_test.go) | 隔离 PostgreSQL |
-| 显式 patch、nil 清空与 owned 差异 | [关系更新用例](~/codespace/magicOrm/test/update_relation_diff_local_test.go) | 隔离 PostgreSQL |
-| 普通事务提交/回滚 | [事务用例](~/codespace/magicOrm/test/transaction_local_test.go) | 隔离 PostgreSQL |
-| Serializable 可选能力 | [能力与错误传播](~/codespace/magicOrm/orm/serializable_test.go) | 离线；不等于实库并发冲突验收 |
-| 单值引用组合唯一 | [双 Provider 定义](~/codespace/magicOrm/orm/inline_reference_test.go)与[并发持久验证](~/codespace/magicOrm/orm/inline_reference_database_test.go) | 离线＋隔离 PostgreSQL |
-| 条件写与精确行锁 | [条件写和引用筛选](~/codespace/magicOrm/orm/inline_reference_test.go)与[事务行锁](~/codespace/magicOrm/orm/conditional_lock_test.go) | 离线；Base 行锁专项另见实施证据 |
-| Schema 预检、检查与恢复 | [物理 DDL 用例](~/codespace/magicOrm/orm/schema_ddl_postgres_test.go)与[恢复失败路径](~/codespace/magicOrm/orm/schema_repair_test.go) | 隔离 PostgreSQL＋离线 |
-| 独立 ValidationManager | [完整调用和配置回归](~/codespace/magicOrm/validation/effective_config_test.go) | 离线 |
+| Local 注册与 CRUD | [Local 用例](../test/simple_local_test.go)及[环境门禁](../test/integration_test.go) | 隔离 PostgreSQL |
+| Remote 声明、值与 CRUD | [Remote 用例](../test/simple_remote_test.go)及[结构定义](../test/define_local_test.go) | 隔离 PostgreSQL |
+| 显式 patch、nil 清空与 owned 差异 | [关系更新用例](../test/update_relation_diff_local_test.go) | 隔离 PostgreSQL |
+| 普通事务提交/回滚 | [事务用例](../test/transaction_local_test.go) | 隔离 PostgreSQL |
+| Serializable 可选能力 | [能力与错误传播](../orm/serializable_test.go) | 离线；不等于实库并发冲突验收 |
+| 单值引用组合唯一 | [双 Provider 定义](../orm/inline_reference_test.go)与[并发持久验证](../orm/inline_reference_database_test.go) | 离线＋隔离 PostgreSQL |
+| 条件写与精确行锁 | [条件写和引用筛选](../orm/inline_reference_test.go)与[事务行锁](../orm/conditional_lock_test.go) | 离线；Base 行锁专项另见实施证据 |
+| Schema 预检、检查与恢复 | [物理 DDL 用例](../orm/schema_ddl_postgres_test.go)与[恢复失败路径](../orm/schema_repair_test.go) | 隔离 PostgreSQL＋离线 |
+| 独立 ValidationManager | [完整调用和配置回归](../validation/effective_config_test.go) | 离线 |
 
 在同一专属夹具中只执行某个数据库样例，可用：
 
 ```bash
-cd ~/codespace/magicOrm
+cd magicOrm
 ./scripts/integration_postgres.sh go test ./test -run '^TestSimpleRemote$' -count=1 -v
 ```
 

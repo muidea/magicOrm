@@ -1,9 +1,9 @@
 # 关联关系设计
 
 **功能块**：模型关系（一对多、多对多、单值引用/包含）
-**依据**：`~/codespace/magicOrm/orm/insert.go`、`~/codespace/magicOrm/orm/update.go`、`~/codespace/magicOrm/orm/update_diff.go`、`~/codespace/magicOrm/orm/delete.go`、`~/codespace/magicOrm/orm/create.go`、`~/codespace/magicOrm/orm/drop.go`、`~/codespace/magicOrm/internal/database/codec/codec.go`。
+**依据**：`orm/insert.go`、`orm/update.go`、`orm/update_diff.go`、`orm/delete.go`、`orm/create.go`、`orm/drop.go`、`internal/database/codec/codec.go`。
 
-[← 返回设计文档索引](~/codespace/magicOrm/docs/README.md)
+[← 返回设计文档索引](README.md)
 
 ---
 
@@ -104,6 +104,6 @@
 
 ## 8. 与其它文档的交叉引用
 
-- 模型字段定义与标签：[design-models.md](~/codespace/magicOrm/docs/design-models.md)、[tags-reference.md](~/codespace/magicOrm/docs/tags-reference.md)。
-- 类型与主键：[type-mapping.md](~/codespace/magicOrm/docs/type-mapping.md)。
-- Orm 入口与事务：[design-orm.md](~/codespace/magicOrm/docs/design-orm.md)。
+- 模型字段定义与标签：[design-models.md](design-models.md)、[tags-reference.md](tags-reference.md)。
+- 类型与主键：[type-mapping.md](type-mapping.md)。
+- Orm 入口与事务：[design-orm.md](design-orm.md)。

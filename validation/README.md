@@ -1,6 +1,6 @@
 # 校验使用
 
-公开入口为 `Validate`、`ValidateField`、`ValidateModel`；场景常量属于 `~/codespace/magicOrm/validation/errors`，操作常量属于 `validation`。完整编译样例见[quickstart](~/codespace/magicOrm/examples/quickstart/main.go)，详细合同见[验证系统设计](~/codespace/magicOrm/docs/design-validation.md)。
+公开入口为 `Validate`、`ValidateField`、`ValidateModel`；场景常量属于 `validation/errors`，操作常量属于 `validation`。完整编译样例见[quickstart](../examples/quickstart/main.go)，详细合同见[验证系统设计](../docs/design-validation.md)。
 
 ```go
 manager := validation.NewValidationManager(validation.DefaultConfig())

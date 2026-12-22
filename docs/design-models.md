@@ -1,9 +1,9 @@
 # 模型与查询设计
 
-**功能块**：`~/codespace/magicOrm/models`
-**依据**：`~/codespace/magicOrm/models/model.go`、`~/codespace/magicOrm/models/filter.go`、`~/codespace/magicOrm/models/constraint.go`、`~/codespace/magicOrm/models/field.go`、`~/codespace/magicOrm/models/const.go`。
+**功能块**：`models`
+**依据**：`models/model.go`、`models/filter.go`、`models/constraint.go`、`models/field.go`、`models/const.go`。
 
-[← 返回设计文档索引](~/codespace/magicOrm/docs/README.md)
+[← 返回设计文档索引](README.md)
 
 ---
 
@@ -48,13 +48,13 @@
 - **访问行为**：`req`（必填）、`ro`（只读）、`wo`（只写）。
 - **内容值**：`min`、`max`、`range`、`in`、`re`（正则）。
 
-约束在验证系统中使用，见 [design-validation.md](~/codespace/magicOrm/docs/design-validation.md)。完整标签语法见 [tags-reference.md](~/codespace/magicOrm/docs/tags-reference.md)。
+约束在验证系统中使用，见 [design-validation.md](design-validation.md)。完整标签语法见 [tags-reference.md](tags-reference.md)。
 
 ### 3.1 主键与值声明
 
 - **主键**：通过 orm 标签 `key` 指定，一个模型有且仅有一个主键字段。
 - **值声明**：当前实现支持 `auto`、`uuid`、`snowflake`、`datetime` 四类 `ValueDeclare`。
-- **插入时填充**：`Orm.Insert` 在 basic 字段为零值时，会分别填充自增主键回写值、UUID、雪花 ID 或当前时间；详见 [type-mapping.md](~/codespace/magicOrm/docs/type-mapping.md)、[tags-reference.md](~/codespace/magicOrm/docs/tags-reference.md)。
+- **插入时填充**：`Orm.Insert` 在 basic 字段为零值时，会分别填充自增主键回写值、UUID、雪花 ID 或当前时间；详见 [type-mapping.md](type-mapping.md)、[tags-reference.md](tags-reference.md)。
 
 ### 3.2 Schema 声明
 
@@ -86,7 +86,7 @@
 - **性能说明**：当前实现先修正“最终返回字段语义”，尚未把 SQL `SELECT` 列完全裁剪到与 `ValueMask/View` 一致；因此该机制首先解决返回契约问题，而不是直接优化数据库读列数。
 - **隐式查询条件**：`Query(model)` 仍会把模型中的已赋值字段转成查询条件；但切片字段（如 `[]string`、`[]struct`、`[]*struct`）默认不再自动参与隐式条件构造，避免业务代码用空切片表达“我要返回这个字段”时被误翻译成 `WHERE`。需要按切片字段过滤时，应显式使用 `Filter.In(...)` / `Filter.NotIn(...)` 等操作符。
 - **限制**：当前本地/远端视图 tag 解析稳定支持的视图标签值只有 `detail` 和 `lite`；其它值不会成为稳定的 struct tag 输入，写入 tag 时会被忽略。运行时内部仍保留 `origin`、`meta` 两类内部视图。
-- **限制**：视图不改变表结构，仅影响内存中 Model 的字段子集与序列化结果。支持的基础类型与映射见 [type-mapping.md](~/codespace/magicOrm/docs/type-mapping.md)。关联关系（一对一、一对多、多对多）见 [design-relation.md](~/codespace/magicOrm/docs/design-relation.md)。
+- **限制**：视图不改变表结构，仅影响内存中 Model 的字段子集与序列化结果。支持的基础类型与映射见 [type-mapping.md](type-mapping.md)。关联关系（一对一、一对多、多对多）见 [design-relation.md](design-relation.md)。
 
 ---
 

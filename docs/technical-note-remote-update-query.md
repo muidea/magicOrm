@@ -77,7 +77,7 @@
 
 ### 3.3 helper 导出规则
 
-`~/codespace/magicOrm/provider/helper/remote.go` 当前约定：
+`provider/helper/remote.go` 当前约定：
 
 - `nil` pointer / `nil` slice：未赋值
 - 非 `nil` pointer：`Assigned:true`

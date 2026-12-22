@@ -1,9 +1,9 @@
 # ORM 核心接口设计
 
-**功能块**：`~/codespace/magicOrm/orm`
-**依据**：`~/codespace/magicOrm/orm/orm.go` 中 `Orm` 接口及 `impl` 实现。
+**功能块**：`orm`
+**依据**：`orm/orm.go` 中 `Orm` 接口及 `impl` 实现。
 
-[← 返回设计文档索引](~/codespace/magicOrm/docs/README.md)
+[← 返回设计文档索引](README.md)
 
 ---
 
@@ -44,7 +44,7 @@
 
 ### 2.2 验证
 
-- **Insert、Update、Delete**：会调用内部 `validateModel(model, scenario)`，对应场景见 [design-validation.md](~/codespace/magicOrm/docs/design-validation.md)。
+- **Insert、Update、Delete**：会调用内部 `validateModel(model, scenario)`，对应场景见 [design-validation.md](design-validation.md)。
 - **Query 与 BatchQuery**：不调用验证。
 
 ### 2.3 未在 Orm 接口暴露的能力
@@ -127,7 +127,7 @@
 
 ### 2.10 错误处理
 
-- 各方法返回 `*cd.Error`，错误码与含义见 [error-codes.md](~/codespace/magicOrm/docs/error-codes.md)。常见为 `IllegalParam`（参数非法）、`NotFound`（Query 无匹配）。
+- 各方法返回 `*cd.Error`，错误码与含义见 [error-codes.md](error-codes.md)。常见为 `IllegalParam`（参数非法）、`NotFound`（Query 无匹配）。
 
 ---
 
@@ -163,7 +163,7 @@ type Orm interface {
 
 `SchemaTableName(model, prefix)` 只提供宿主表身份，供管理 owner 判断图外引用，不能用完整 owned 图或排序后首项代替。`SchemaTables` 继续返回经校验的完整管理图。两者不提供 SQL，也不是所有权授权。
 
-数据库、Codec、Builder、Executor、Pool 全部位于 `~/codespace/magicOrm/internal/database/`；无旧包转发或公共执行器注入。八类 Runner 及三个底层工厂改为包内实现，不能绕过 Orm 的统一校验／事务入口。`impl` 不再导出内部 context 检查或可变 ValidationManager 配置方法，三项正式可选能力保留。独立的 Provider 校验扩展及现有 Provider 构造／声明 DTO 合同保持，不因内部整理更改远端协议。
+数据库、Codec、Builder、Executor、Pool 全部位于 `internal/database/`；无旧包转发或公共执行器注入。八类 Runner 及三个底层工厂改为包内实现，不能绕过 Orm 的统一校验／事务入口。`impl` 不再导出内部 context 检查或可变 ValidationManager 配置方法，三项正式可选能力保留。独立的 Provider 校验扩展及现有 Provider 构造／声明 DTO 合同保持，不因内部整理更改远端协议。
 
 Base 的初始化和模型测试验证正式模型合同及 owned 图；Runner 的页面测试验证冻结计划。参数化 SQL、投影、指标样本数及桶编译继续在 ORM owner 内部测试。Base 的真实 PostgreSQL 初始化、日志及派生恢复回归保留。测试基础设施 helper 只创建并清理本次独占的新 Schema，要求 magicorm_test_ 数据库；不向业务测试返回通用 SQL 句柄，业务表读写仍走 ORM。
 

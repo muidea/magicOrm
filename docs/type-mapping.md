@@ -1,8 +1,8 @@
 # 类型映射表
 
-**依据**：`~/codespace/magicOrm/models/const.go`、`~/codespace/magicOrm/internal/database/postgres/util.go`、`~/codespace/magicOrm/internal/database/mysql/util.go`。
+**依据**：`models/const.go`、`internal/database/postgres/util.go`、`internal/database/mysql/util.go`。
 
-[← 返回设计文档索引](~/codespace/magicOrm/docs/README.md)
+[← 返回设计文档索引](README.md)
 
 ---
 
@@ -30,7 +30,7 @@
 | struct（含 orm 标签） | struct | TypeStructValue | 嵌套/关联实体 |
 | slice（上述类型的切片或 *struct 切片） | array | TypeSliceValue | 数组/关系 |
 
-以上类型可带指针（如 `*int64`、`*Status`）；切片可为值类型或指针类型（如 `[]int`、`[]*Group`）。参见 [design-relation.md](~/codespace/magicOrm/docs/design-relation.md)。
+以上类型可带指针（如 `*int64`、`*Status`）；切片可为值类型或指针类型（如 `[]int`、`[]*Group`）。参见 [design-relation.md](design-relation.md)。
 
 ### 1.2 不支持或未作为稳定能力文档化的 Go 类型
 
@@ -76,7 +76,7 @@
 
 ## 4. 主键与自增
 
-- 主键通过 orm 标签 `key` 指定；自增通过 `auto` 指定（见 [tags-reference.md](~/codespace/magicOrm/docs/tags-reference.md)）。
+- 主键通过 orm 标签 `key` 指定；自增通过 `auto` 指定（见 [tags-reference.md](tags-reference.md)）。
 - 自增仅适用于数值类型主键（如 int64）；PostgreSQL 使用 SERIAL/BIGSERIAL，MySQL 使用 AUTO_INCREMENT。
 - `uuid`、`snowflake`、`datetime` 也属于当前实现支持的 `ValueDeclare`：
   - `uuid`：零值时在 Insert 前生成字符串 UUID
