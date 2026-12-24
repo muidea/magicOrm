@@ -235,3 +235,103 @@ func TestReconcileAdditiveRunner(t *testing.T) {
 		})
 	}
 }
+
+func TestPreflightAdditiveReconcile(t *testing.T) {
+	baseObject := func() *remote.Object {
+		return &remote.Object{Name: "order", PkgPath: "/app", Fields: []*remote.Field{
+			{Name: "id", Type: &remote.TypeImpl{Name: "int64"}, Spec: &remote.SpecImpl{PrimaryKey: true, ValueDeclare: "snowflake"}},
+			{Name: "code", Type: &remote.TypeImpl{Name: "string"}, Spec: &remote.SpecImpl{Constraint: "req"}},
+		}}
+	}
+	buildModels := func(t *testing.T, mutate func(*remote.Object)) (provider.Provider, models.Model, models.Model) {
+		t.Helper()
+		old := baseObject()
+		next := old.Copy("/app").(*remote.Object)
+		mutate(next)
+		p := provider.NewRemoteProvider("preflight-additive-test", nil)
+		before, err := p.RegisterModel(old)
+		if err != nil {
+			t.Fatal(err)
+		}
+		after, err := p.RegisterModel(next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p, before, after
+	}
+
+	p, before, after := buildModels(t, func(next *remote.Object) {
+		next.Fields = append(next.Fields, &remote.Field{
+			Name: "note",
+			Type: &remote.TypeImpl{Name: "string", IsPtr: true},
+			Spec: &remote.SpecImpl{},
+		})
+		next.Indexes = []models.Index{{Name: "idx_note", Fields: []string{"note"}}}
+	})
+	if err := PreflightAdditiveReconcile(context.Background(), nil, after, p, "app"); err == nil || err.Code != cd.IllegalParam {
+		t.Fatalf("expected IllegalParam for nil previous, got %v", err)
+	}
+	if err := PreflightAdditiveReconcile(context.Background(), before, nil, p, "app"); err == nil || err.Code != cd.IllegalParam {
+		t.Fatalf("expected IllegalParam for nil desired, got %v", err)
+	}
+	if err := PreflightAdditiveReconcile(context.Background(), before, after, p, "app"); err != nil {
+		t.Fatalf("expected pure-additive preflight success, got %v", err)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(*remote.Object)
+	}{
+		{
+			name: "rejects non-pointer column",
+			mutate: func(next *remote.Object) {
+				next.Fields = append(next.Fields, &remote.Field{
+					Name: "count",
+					Type: &remote.TypeImpl{Name: "int64"},
+					Spec: &remote.SpecImpl{},
+				})
+			},
+		},
+		{
+			name: "rejects nullable required column",
+			mutate: func(next *remote.Object) {
+				next.Fields = append(next.Fields, &remote.Field{
+					Name: "reason",
+					Type: &remote.TypeImpl{Name: "string", IsPtr: true},
+					Spec: &remote.SpecImpl{Constraint: "req"},
+				})
+			},
+		},
+		{
+			name: "rejects new unique constraint",
+			mutate: func(next *remote.Object) {
+				next.Fields = append(next.Fields, &remote.Field{
+					Name: "extCode",
+					Type: &remote.TypeImpl{Name: "string", IsPtr: true},
+					Spec: &remote.SpecImpl{},
+				})
+				next.UniqueConstraints = []models.UniqueConstraint{{Name: "uq_ext_code", Fields: []string{"extCode"}}}
+			},
+		},
+		{
+			name: "rejects dropped column",
+			mutate: func(next *remote.Object) {
+				next.Fields = next.Fields[:1]
+			},
+		},
+		{
+			name: "rejects type change",
+			mutate: func(next *remote.Object) {
+				next.Fields[1].Type = &remote.TypeImpl{Name: "int64"}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, before, after := buildModels(t, tc.mutate)
+			err := PreflightAdditiveReconcile(context.Background(), before, after, p, "app")
+			if err == nil || err.Code != cd.InvalidOperation || !strings.Contains(err.Error(), "schema migration required") {
+				t.Fatalf("expected InvalidOperation migration rejection, got %v", err)
+			}
+		})
+	}
+}

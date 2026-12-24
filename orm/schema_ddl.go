@@ -34,6 +34,19 @@ func PreflightSchemaChange(ctx context.Context, previous, desired models.Model, 
 	return err
 }
 
+// PreflightAdditiveReconcile checks a strictly pure-additive schema evolution
+// and builds all DDL without opening a connection or executing SQL. Unlike
+// PreflightSchemaChange, it rejects new required/non-null columns and new
+// unique constraints on existing tables, matching ReconcileAdditive.
+func PreflightAdditiveReconcile(ctx context.Context, previous, desired models.Model, p provider.Provider, prefix string) *cd.Error {
+	if previous == nil || desired == nil {
+		return cd.NewError(cd.IllegalParam, "schema reconcile model is nil")
+	}
+	c := codec.New(p, prefix)
+	_, err := newAdditiveReconcileRunner(ctx, previous, desired, nil, p, c).planReconcile()
+	return err
+}
+
 // buildSchemaDDL materializes every statement before the executor sees any of
 // them. A late builder/declaration failure must not leave an early table behind.
 func (s *baseRunner) buildSchemaDDL(graph *schemaGraph, create bool) ([]database.Result, *cd.Error) {

@@ -159,7 +159,7 @@ type Orm interface {
 
 本次整理以保持已有业务调用方式和特性为约束。`models.ORM` 是操作合同的唯一声明，`orm.Orm` 为类型别名；不新增必选方法。`orm.SchemaReport` 是 `models.SchemaReport` 的别名，保留结果字段与 JSON。`models.SchemaIssue`／`models.PoolStats` 保留原观察数据，`models.DatabaseConfig` 保留 Server／Username／Password／Database／Schema／GetDsn 方法。诊断字段继续直接读取，不要求调用方改成 getter。连接配置不包含 SQL 句柄。
 
-公开包函数18项：GetOrm、NewOrm、BeginSerializableTransaction、LockWithFilter、Aggregate、ValidateSchema、PreflightSchemaChange、SchemaTables、SchemaSetTables、SchemaTableName、Initialize、Uninitialized、AddDatabase、DelDatabase、EnsureSchema、NewConfig、OwnerPoolStats、EnsureORMMetricProviderRegistered。
+公开包函数19项：GetOrm、NewOrm、BeginSerializableTransaction、LockWithFilter、Aggregate、ValidateSchema、PreflightSchemaChange、PreflightAdditiveReconcile、SchemaTables、SchemaSetTables、SchemaTableName、Initialize、Uninitialized、AddDatabase、DelDatabase、EnsureSchema、NewConfig、OwnerPoolStats、EnsureORMMetricProviderRegistered。
 
 `SchemaTableName(model, prefix)` 只提供宿主表身份，供管理 owner 判断图外引用，不能用完整 owned 图或排序后首项代替。`SchemaTables` 继续返回经校验的完整管理图。两者不提供 SQL，也不是所有权授权。
 
