@@ -14,6 +14,10 @@ type ORM interface {
 	// Reconcile applies only safe, additive differences between two registered
 	// model declarations. Destructive changes are rejected before any SQL runs.
 	Reconcile(previous Model, current Model) *cd.Error
+	// ReconcileAdditive applies strictly pure-additive upgrades (new nullable
+	// non-required/non-unique columns and new non-unique indexes). Adding unique
+	// constraints or required/non-null columns on existing tables is rejected.
+	ReconcileAdditive(previous Model, current Model) *cd.Error
 	// InspectSchema reads physical catalogs; false expects all owned tables to
 	// be absent after Drop. It never applies or repairs DDL.
 	InspectSchema(entity Model, expectedExist bool) (*SchemaReport, *cd.Error)

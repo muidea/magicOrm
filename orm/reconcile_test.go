@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	cd "github.com/muidea/magicCommon/def"
 	"github.com/muidea/magicOrm/internal/database/codec"
 	"github.com/muidea/magicOrm/models"
 	"github.com/muidea/magicOrm/provider"
@@ -117,6 +118,119 @@ func TestReconcileDefaultChangesComparePhysicalColumns(t *testing.T) {
 			}
 			if len(executor.execCalls) != 0 {
 				t.Fatalf("default comparison executed DDL: %#v", executor.execCalls)
+			}
+		})
+	}
+}
+
+func TestReconcileAdditiveRunner(t *testing.T) {
+	baseObject := func() *remote.Object {
+		return &remote.Object{Name: "order", PkgPath: "/app", Fields: []*remote.Field{
+			{Name: "id", Type: &remote.TypeImpl{Name: "int64"}, Spec: &remote.SpecImpl{PrimaryKey: true, ValueDeclare: "snowflake"}},
+			{Name: "code", Type: &remote.TypeImpl{Name: "string"}, Spec: &remote.SpecImpl{Constraint: "req"}},
+		}}
+	}
+	runCase := func(t *testing.T, mutate func(*remote.Object)) (*fakeExecutor, error) {
+		t.Helper()
+		old := baseObject()
+		next := old.Copy("/app").(*remote.Object)
+		mutate(next)
+		p := provider.NewRemoteProvider("additive-test", nil)
+		before, err := p.RegisterModel(old)
+		if err != nil {
+			t.Fatal(err)
+		}
+		after, err := p.RegisterModel(next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		executor := &fakeExecutor{}
+		runner := newAdditiveReconcileRunner(context.Background(), before, after, executor, p, codec.New(p, "app"))
+		return executor, cd.ToStdError(runner.Reconcile())
+	}
+
+	t.Run("allows nullable column and non-unique index", func(t *testing.T) {
+		executor, err := runCase(t, func(next *remote.Object) {
+			next.Fields = append(next.Fields, &remote.Field{
+				Name: "note",
+				Type: &remote.TypeImpl{Name: "string", IsPtr: true},
+				Spec: &remote.SpecImpl{},
+			})
+			next.Indexes = []models.Index{{Name: "idx_note", Fields: []string{"note"}}}
+		})
+		if err != nil {
+			t.Fatalf("expected additive reconcile success, got %v", err)
+		}
+		if len(executor.execCalls) != 2 {
+			t.Fatalf("expected ADD COLUMN + CREATE INDEX, got %#v", executor.execCalls)
+		}
+		if !strings.Contains(executor.execCalls[0].sql, "ADD COLUMN") || !strings.Contains(executor.execCalls[1].sql, "CREATE INDEX") {
+			t.Fatalf("unexpected DDL statements: %#v", executor.execCalls)
+		}
+	})
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(*remote.Object)
+	}{
+		{
+			name: "rejects non-pointer column",
+			mutate: func(next *remote.Object) {
+				next.Fields = append(next.Fields, &remote.Field{
+					Name: "count",
+					Type: &remote.TypeImpl{Name: "int64"},
+					Spec: &remote.SpecImpl{},
+				})
+			},
+		},
+		{
+			name: "rejects nullable required column",
+			mutate: func(next *remote.Object) {
+				next.Fields = append(next.Fields, &remote.Field{
+					Name: "reason",
+					Type: &remote.TypeImpl{Name: "string", IsPtr: true},
+					Spec: &remote.SpecImpl{Constraint: "req"},
+				})
+			},
+		},
+		{
+			name: "rejects new unique constraint on added nullable column",
+			mutate: func(next *remote.Object) {
+				next.Fields = append(next.Fields, &remote.Field{
+					Name: "extCode",
+					Type: &remote.TypeImpl{Name: "string", IsPtr: true},
+					Spec: &remote.SpecImpl{},
+				})
+				next.UniqueConstraints = []models.UniqueConstraint{{Name: "uq_ext_code", Fields: []string{"extCode"}}}
+			},
+		},
+		{
+			name: "rejects new unique constraint on existing table",
+			mutate: func(next *remote.Object) {
+				next.Fields[1].Spec.Constraint = "req"
+				next.UniqueConstraints = []models.UniqueConstraint{{Name: "uq_code", Fields: []string{"code"}}}
+			},
+		},
+		{
+			name: "rejects dropped column",
+			mutate: func(next *remote.Object) {
+				next.Fields = next.Fields[:1]
+			},
+		},
+		{
+			name: "rejects type change",
+			mutate: func(next *remote.Object) {
+				next.Fields[1].Type = &remote.TypeImpl{Name: "int64"}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			executor, err := runCase(t, tc.mutate)
+			if err == nil || !strings.Contains(err.Error(), "schema migration required") {
+				t.Fatalf("expected migration rejection, got %v", err)
+			}
+			if len(executor.execCalls) != 0 {
+				t.Fatalf("rejected additive reconcile must not run DDL: %#v", executor.execCalls)
 			}
 		})
 	}

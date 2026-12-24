@@ -103,7 +103,7 @@ func TestPublicFacadeDoesNotExposeExecutionImplementations(t *testing.T) {
 			t.Errorf("public capability was removed: %s", name)
 		}
 	}
-	allowedMethods := strings.Fields("Create Drop Reconcile InspectSchema InspectSchemaSet DropSchemaSet RepairSchema Insert Update UpdateWithFilter Delete Query Count BatchQuery BeginTransaction CommitTransaction RollbackTransaction Release BeginSerializableTransaction BeginReadOnlyTransaction AcquireTransactionLock LockWithFilter Aggregate")
+	allowedMethods := strings.Fields("Create Drop Reconcile ReconcileAdditive InspectSchema InspectSchemaSet DropSchemaSet RepairSchema Insert Update UpdateWithFilter Delete Query Count BatchQuery BeginTransaction CommitTransaction RollbackTransaction Release BeginSerializableTransaction BeginReadOnlyTransaction AcquireTransactionLock LockWithFilter Aggregate")
 	methodSet := map[string]bool{}
 	for _, name := range allowedMethods {
 		methodSet[name] = true

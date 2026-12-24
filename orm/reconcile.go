@@ -18,13 +18,22 @@ import (
 // operations; a destructive change requires an explicit deployment migration.
 type reconcileRunner struct {
 	baseRunner
-	previous models.Model
+	previous     models.Model
+	additiveOnly bool
 }
 
 func newReconcileRunner(ctx context.Context, previous, current models.Model, executor database.Executor, modelProvider provider.Provider, modelCodec codec.Codec) *reconcileRunner {
 	return &reconcileRunner{
 		baseRunner: newBaseRunner(ctx, current, executor, modelProvider, modelCodec, false, 0),
 		previous:   previous,
+	}
+}
+
+func newAdditiveReconcileRunner(ctx context.Context, previous, current models.Model, executor database.Executor, modelProvider provider.Provider, modelCodec codec.Codec) *reconcileRunner {
+	return &reconcileRunner{
+		baseRunner:   newBaseRunner(ctx, current, executor, modelProvider, modelCodec, false, 0),
+		previous:     previous,
+		additiveOnly: true,
 	}
 }
 
@@ -206,6 +215,11 @@ func (s *reconcileRunner) planReconcile() ([]database.Result, *cd.Error) {
 			if !field.GetType().IsPtrType() {
 				return nil, migrationRequired("new required field %q needs an explicit backfill", field.GetName())
 			}
+			if s.additiveOnly {
+				if constraints := field.GetSpec().GetConstraints(); constraints != nil && constraints.Has(models.KeyRequired) {
+					return nil, migrationRequired("new required field %q on existing table requires explicit migration", field.GetName())
+				}
+			}
 			result, buildErr := s.sqlBuilder.BuildAddColumn(s.vModel, field)
 			if buildErr != nil {
 				return nil, buildErr
@@ -254,6 +268,9 @@ func (s *reconcileRunner) planReconcile() ([]database.Result, *cd.Error) {
 		if _, exists := findUniqueConstraint(previousConstraints, constraint.Name); exists {
 			continue
 		}
+		if s.additiveOnly {
+			return nil, migrationRequired("adding unique constraint %q on existing table requires explicit migration", constraint.Name)
+		}
 		result, buildErr := s.sqlBuilder.BuildCreateUniqueConstraint(s.vModel, constraint)
 		if buildErr != nil {
 			return nil, buildErr
@@ -289,4 +306,20 @@ func (s *impl) Reconcile(previous, current models.Model) (err *cd.Error) {
 		return cd.NewError(cd.IllegalParam, "schema reconcile model is nil")
 	}
 	return newReconcileRunner(s.context, previous, current, s.executor, s.modelProvider, s.modelCodec).Reconcile()
+}
+
+func (s *impl) ReconcileAdditive(previous, current models.Model) (err *cd.Error) {
+	start := time.Now()
+	defer func() {
+		if ormMetricCollector != nil && current != nil {
+			ormMetricCollector.RecordOperation("reconcile_additive", current, time.Since(start), cd.ToStdError(err))
+		}
+	}()
+	if err = s.checkContext(); err != nil {
+		return
+	}
+	if previous == nil || current == nil {
+		return cd.NewError(cd.IllegalParam, "schema reconcile model is nil")
+	}
+	return newAdditiveReconcileRunner(s.context, previous, current, s.executor, s.modelProvider, s.modelCodec).Reconcile()
 }
